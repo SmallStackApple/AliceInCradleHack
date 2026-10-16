@@ -54,6 +54,16 @@ texts are provided in the [licenses](licenses/) directory unless noted otherwise
 - Project: https://github.com/dotnet/runtime
 - Full text: [licenses/MIT-DotNet.txt](licenses/MIT-DotNet.txt)
 
+### dnlib 4.5.0 (Injector)
+
+- License: MIT License
+- Copyright (C) 2012-2019 de4dot@gmail.com
+- Project: https://github.com/0xd4d/dnlib
+- Full text: [licenses/MIT-dnlib.txt](licenses/MIT-dnlib.txt)
+- Note: used by the [Injector](Injector/) project to patch the payload assembly in memory
+  before injection. It is merged into `AliceInCradleHackInjector.exe` via ILRepack and is
+  therefore redistributed as part of the build output.
+
 All of the licenses above are compatible with GPLv3. Build-time tooling
 (ILRepack.Lib.MSBuild.Task, Apache-2.0) is used only during compilation and is not
 distributed with the build output.
@@ -95,6 +105,21 @@ Note: the spring animation utility
 that these components use has been rewritten as an independent implementation
 (standard damped-spring physics with semi-implicit Euler integration) and contains no
 OpenZen-derived code.
+
+### SharpMonoInjector (Injector)
+
+The injection engine under [`Injector/Core`](Injector/Core) is derived from
+**SharpMonoInjector** (https://github.com/warbler/SharpMonoInjector, wh0am1 fixed fork),
+which performs Mono runtime injection via remote process memory allocation and machine-code
+thunks.
+
+- License: MIT License
+- Copyright (c) 2017 warbler (Biney) — SharpMonoInjector
+- Copyright (c) 2021 wh0am1 — SharpMonoInjector fixes
+- Full text: [Injector/LICENSE](Injector/LICENSE)
+- The [Injector](Injector/) project as a whole is distributed under the MIT License
+  (see [Injector/LICENSE](Injector/LICENSE)), which is compatible with this project's
+  GPLv3 license.
 
 ---
 

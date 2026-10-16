@@ -4,6 +4,8 @@ name: .NET Framework Build
 on:
   push:
     branches: [ main ]
+    tags:
+      - 'v*'
   pull_request:
     branches: [ main ]
   workflow_dispatch:
@@ -11,30 +13,51 @@ on:
 jobs:
   build:
     runs-on: windows-latest
-    
+    permissions:
+      contents: write  # Required to create releases and upload assets on tag pushes
+
     steps:
     - name: Checkout code
       uses: actions/checkout@v4
-      
+      with:
+        fetch-depth: 0  # Fetch full history to ensure tag information is available
+
     - name: Setup MSBuild
       uses: microsoft/setup-msbuild@v3
-      
+
     - name: Setup NuGet
       uses: NuGet/setup-nuget@v4
-      
+
     - name: Restore NuGet packages
       run: nuget restore AliceInCradleHack.sln
-      
+
     - name: Build solution
       run: msbuild AliceInCradleHack.sln /p:Configuration=Release /p:Platform=x64
-    
+
     - name: Upload build artifacts
       uses: actions/upload-artifact@v7
       with:
         name: release-build
         path: |
-          AliceInCradleHack/bin/x64/Release/**/*.dll
+          build/**
           THIRD-PARTY-NOTICES.md
           LICENSE
           licenses/**
         retention-days: 7
+
+    # Package the unified build folder (injector exe + hack dll + lib) on tag pushes
+    - name: Package release artifact
+      if: startsWith(github.ref, 'refs/tags/v')
+      run: |
+        New-Item -Path ./release -ItemType Directory -Force
+        Copy-Item -Path ./build/* -Destination ./release/ -Recurse -Force
+        Compress-Archive -Path ./release/* -DestinationPath ./AliceInCradleHack_${{ github.ref_name }}.zip -Force
+
+    - name: Create Release and Upload Assets
+      if: startsWith(github.ref, 'refs/tags/v')
+      uses: softprops/action-gh-release@v2
+      with:
+        files: ./AliceInCradleHack_${{ github.ref_name }}.zip
+        generate_release_notes: true
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -17,9 +17,13 @@ An injection hack for Alice In Cradle
 2. 构建
     - 打开AliceInCradleHack.sln
     - 点击上方工具栏中的`生成(B)`->`生成解决方案(B)`或者使用快捷键`Ctrl+Shift+B`生成
-    - 构建成功后，产物在 [AliceInCradleHack\bin\Release](AliceInCradleHack\bin\Release)中
+    - 构建成功后，运行时所需的全部文件会汇集到仓库根目录的统一 [build](build) 文件夹中：`AliceInCradleHackInjector.exe`（内置图形注入器）、`AliceInCradleHack.dll` 及其 `lib\` 依赖。（主项目自身的中间产物仍在 [AliceInCradleHack\bin\x64\Release](AliceInCradleHack\bin\x64\Release) 中。）
 
 ## 使用方法
+- 图形注入器注入（推荐）
+    1. 访问[Release](https://github.com/SmallStackApple/AliceInCradleHack/releases)下载发布压缩包
+    2. 解压压缩包
+    3. 启动游戏，然后运行`AliceInCradleHackInjector.exe`——它会自动寻找正在运行的游戏进程，并注入同目录下的`AliceInCradleHack.dll`，无需手动复制到`C:\AliceInCradleHack\`
 - 脚本自动注入
     1. 访问[Release](https://github.com/SmallStackApple/AliceInCradleHack/releases)下载release-build.zip
     2. 解压release-build.zip
@@ -27,7 +31,7 @@ An injection hack for Alice In Cradle
 - 手动注入
     1. 运行游戏
     2. 将所有文件夹复制到`C:\AliceInCradleHack\`文件夹下
-    3. 使用任意方式注入AliceInCradleHack.dll并调用AliceInCradleHack.InjectEntry:Inject()方法进行初始化（可以使用我构建的[SharpMonoInjector](https://github.com/SmallStackApple/SharpMonoInjector/releases)）
+    3. 使用任意方式注入AliceInCradleHack.dll并调用AliceInCradleHack.InjectEntry:Inject()方法进行初始化（注入器源码已包含在本仓库的 [Injector](Injector/) 目录中）
 - 使用最新构建版本
    - 访问[nightly](https://nightly.link/SmallStackApple/AliceInCradleHack/workflows/build/main/release-build.zip)获取最新构建版本
 
@@ -99,7 +103,8 @@ public class MyExtension : Extension
 
 本项目以 **GPL-3.0** 开源（见 [LICENSE](LICENSE)），并使用、引用或捆绑了若干第三方软件与资产，包括但不限于：
 
-- **Lib.Harmony**、**DiscordRichPresence**、**Newtonsoft.Json**（MIT）、**MoonSharp**（类 BSD）、**NAudio**（Ms-PL）以及微软 **System.\*** 包（MIT，.NET Foundation）——完整清单及各方的版权声明与许可证全文见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)（英文）与 [licenses/](licenses/) 目录；
+- **Lib.Harmony**、**DiscordRichPresence**、**Newtonsoft.Json**、**dnlib**（MIT）、**MoonSharp**（类 BSD）、**NAudio**（Ms-PL）以及微软 **System.\*** 包（MIT，.NET Foundation）——完整清单及各方的版权声明与许可证全文见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)（英文）与 [licenses/](licenses/) 目录；
+- [Injector](Injector/) 注入器项目（本仓库内置的图形注入器）以 MIT 许可证分发（见 [Injector/LICENSE](Injector/LICENSE)），其 `Injector/Core` 下的注入引擎改编自 **SharpMonoInjector**（MIT © warbler / wh0am1）；
 - 配置系统（`config/`，含 `Value` 机制）改编自 **LiquidBounce**（GPL-3.0 © CCBlueX）；
 - DynamicIsland HUD 组件与 IntroSplash 开场动画基于 **OpenZen** 的代码，其原始字节码未授予任何许可（上游仓库声明仅供研究与学习使用）；权利人可提 Issue 要求下架或重新授权——虽然，借用上游的原话，提了也不会搭理你；
 - `GameDLL/Managed` 下的程序集为 **Alice In Cradle** 游戏未经修改的原版文件，版权归 NanameHacha / ひなゆあ 所有，依据游戏官方《程序分享限制条例》以非营利方式分享并注明作者及官方渠道（https://cn.aliceincradle.dev），仅作编译期引用、不随构建产物分发；

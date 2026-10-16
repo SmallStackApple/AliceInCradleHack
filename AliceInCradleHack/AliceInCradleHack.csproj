@@ -638,6 +638,10 @@
     <Compile Include="module\Module.cs" />
     <Compile Include="module\ModuleManager.cs" />
     <Compile Include="module\SettingAttributes.cs" />
+    <Compile Include="module\modules\client\clickgui\ClickGui.cs" />
+    <Compile Include="module\modules\client\clickgui\ClickGuiBehaviour.cs" />
+    <Compile Include="module\modules\client\clickgui\ClickGuiHudElement.cs" />
+    <Compile Include="module\modules\client\clickgui\ModuleClickGui.cs" />
     <Compile Include="module\modules\client\island\DynamicIsland.cs" />
     <Compile Include="module\modules\client\island\GuiBehaviour.cs" />
     <Compile Include="module\modules\client\island\HudElement.cs" />
@@ -744,6 +748,18 @@
       <NuGetDependenciesToMove Include="$(OutputDir)*.dll" Exclude="$(OutputDir)$(TargetFileName);&#xD;&#xA;                                         $(OutputDir)*.exe;&#xD;&#xA;                                         $(OutputDir)*.pdb;&#xD;&#xA;                                         $(OutputDir)*.xml;&#xD;&#xA;                                         @(Reference-&gt;WithMetadataValue('Private', 'False')-&gt;'%(CopyLocal=false)-&gt;'%(Filename).dll')" />
     </ItemGroup>
     <Move SourceFiles="@(NuGetDependenciesToMove)" DestinationFolder="$(LibDir)" OverwriteReadOnlyFiles="true" Condition="@(NuGetDependenciesToMove) != ''" />
+  </Target>
+  <Target Name="CopyToUnifiedBuildFolder" AfterTargets="ILRepacker">
+    <PropertyGroup>
+      <UnifiedBuildDir>$(MSBuildProjectDirectory)\..\build\</UnifiedBuildDir>
+    </PropertyGroup>
+    <MakeDir Directories="$(UnifiedBuildDir)" Condition="!Exists('$(UnifiedBuildDir)')" />
+    <MakeDir Directories="$(UnifiedBuildDir)lib" Condition="!Exists('$(UnifiedBuildDir)lib')" />
+    <Copy SourceFiles="$(OutputPath)$(TargetFileName)" DestinationFolder="$(UnifiedBuildDir)" />
+    <ItemGroup>
+      <LibDependencies Include="$(OutputPath)lib\**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(LibDependencies)" DestinationFolder="$(UnifiedBuildDir)lib\%(RecursiveDir)" Condition="@(LibDependencies) != ''" SkipUnchangedFiles="true" />
   </Target>
   <Target Name="EnsureNuGetPackageBuildImports" BeforeTargets="PrepareForBuild">
     <PropertyGroup>

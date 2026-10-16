@@ -19,18 +19,22 @@ This project is a pure .NET Framework 4.8.1 injectable hack tool for [AliceInCra
 2. Build Steps
     - Open AliceInCradleHack.sln
     - Click `Build(B)` -> `Build Solution(B)` in the top toolbar, or use the shortcut `Ctrl+Shift+B` to build
-    - After successful build, the output files are located in [AliceInCradleHack\bin\Release](AliceInCradleHack\bin\Release)
+    - After a successful build, everything needed at runtime is gathered in the unified [build](build) folder at the repository root: `AliceInCradleHackInjector.exe` (the bundled GUI injector), `AliceInCradleHack.dll`, and its `lib\` dependencies. (The hack project's own intermediate output remains in [AliceInCradleHack\bin\x64\Release](AliceInCradleHack\bin\x64\Release).)
 
 ## Usage
 
-- Automatic Script Injection
+- GUI Injector (Recommended)
+    1. Visit [Release](https://github.com/SmallStackApple/AliceInCradleHack/releases) to download the release zip
+    2. Extract the zip
+    3. Launch the game, then run `AliceInCradleHackInjector.exe` — it automatically finds the running game process and injects the `AliceInCradleHack.dll` located next to it. No manual copying to `C:\AliceInCradleHack\` is required.
+- Script Injection
     1. Visit [Release](https://github.com/SmallStackApple/AliceInCradleHack/releases) to download release-build.zip
     2. Extract release-build.zip
     3. Run `inject.bat` or `inject.ps1`
 - Manual Injection
     1. Launch the game
     2. Copy all folders to the directory `C:\AliceInCradleHack\`
-    3. Inject AliceInCradleHack.dll by any means and call the `AliceInCradleHack.InjectEntry:Inject()` method for initialization (you can use the [SharpMonoInjector](https://github.com/SmallStackApple/SharpMonoInjector/releases) built by me)
+    3. Inject AliceInCradleHack.dll by any means and call the `AliceInCradleHack.InjectEntry:Inject()` method for initialization (the injector source is included in this repository under [Injector](Injector/))
 - Use the Latest Built Version
    - Visit [nightly](https://nightly.link/SmallStackApple/AliceInCradleHack/workflows/build/main/release-build.zip) to get the latest built version
 
@@ -110,7 +114,8 @@ This project is licensed under **GPL-3.0** (see [LICENSE](LICENSE)).
 
 It uses, references, or bundles third-party software and assets, including (but not limited to):
 
-- **Lib.Harmony**, **DiscordRichPresence**, **Newtonsoft.Json** (MIT), **MoonSharp** (BSD-like), **NAudio** (Ms-PL), and Microsoft **System.\*** packages (MIT, .NET Foundation) — see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for the full list with copyright holders and license texts in [licenses/](licenses/).
+- **Lib.Harmony**, **DiscordRichPresence**, **Newtonsoft.Json**, **dnlib** (MIT), **MoonSharp** (BSD-like), **NAudio** (Ms-PL), and Microsoft **System.\*** packages (MIT, .NET Foundation) — see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for the full list with copyright holders and license texts in [licenses/](licenses/).
+- The [Injector](Injector/) project (GUI injector bundled with this repository) is distributed under the MIT License (see [Injector/LICENSE](Injector/LICENSE)); its injection engine under `Injector/Core` is derived from **SharpMonoInjector** (MIT © warbler / wh0am1).
 - The configuration system under `config/` (including the `Value` mechanism) is adapted from **LiquidBounce** (GPL-3.0 © CCBlueX).
 - The DynamicIsland HUD components and the IntroSplash screen are based on code originating from **OpenZen**, whose original bytecode grants no license (research/study use only per the upstream repository); rights holders may open an issue to request removal — though, to borrow the upstream's own words, filing one won't get you a response anyway.
 - Game assemblies under `GameDLL/Managed` are unmodified files of **Alice In Cradle** © NanameHacha / hinayua, shared non-commercially with author attribution per the game's official program-sharing terms; they are used only as compile-time references and are not shipped in build outputs.

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- Merges dnlib.dll into the injector exe so the output is a single file.
+       Imported automatically by ILRepack.Lib.MSBuild.Task. -->
+  <Target Name="ILRepacker" AfterTargets="Build">
+    <ItemGroup>
+      <InputAssemblies Include="$(TargetPath)" />
+      <InputAssemblies Include="$(OutputPath)dnlib.dll" Condition="Exists('$(OutputPath)dnlib.dll')" />
+      <ILRepackLibraryPath Include="$(OutputPath)" />
+    </ItemGroup>
+    <ILRepack
+        Parallel="true"
+        Internalize="true"
+        InputAssemblies="@(InputAssemblies)"
+        LibraryPath="@(ILRepackLibraryPath)"
+        TargetKind="SameAsPrimaryAssembly"
+        OutputFile="$(TargetPath)"
+        Condition="@(InputAssemblies->Count()) &gt; 1" />
+    <Delete Files="$(OutputPath)dnlib.dll"
+            Condition="Exists('$(OutputPath)dnlib.dll')" />
+    <ItemGroup>
+      <ILRepackTempDirs Include="$([System.IO.Directory]::GetDirectories('$(OutputPath)', 'ILRepack-*'))" />
+    </ItemGroup>
+    <RemoveDir Directories="@(ILRepackTempDirs)" Condition="@(ILRepackTempDirs) != ''" />
+  </Target>
+</Project>

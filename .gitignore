@@ -22,6 +22,9 @@ AliceInCradleHack/[Bb]in/
 AliceInCradleHack/[Oo]bj/
 AliceInCradleHack/[Ll]og/
 AliceInCradleHack/[Ll]ogs/
+Injector/[Bb]in/
+Injector/[Oo]bj/
+/build/
 
 # .NET Core
 project.lock.json
