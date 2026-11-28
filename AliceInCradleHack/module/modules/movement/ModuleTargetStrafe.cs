@@ -1,7 +1,7 @@
 using AliceInCradleHack.config;
 using AliceInCradleHack.module.modules.combat;
-using AliceInCradleHack.module.modules.combat.target;
 using AliceInCradleHack.utils.client;
+using AliceInCradleHack.utils.combat;
 using HarmonyLib;
 using m2d;
 using nel;
@@ -16,7 +16,7 @@ namespace AliceInCradleHack.module.modules.movement
     /// </summary>
     public class ModuleTargetStrafe : Module
     {
-        public ModuleTargetStrafe() : base("TargetStrafe", "Strafe around the current Target while holding a movement key.", "Movement")
+        public ModuleTargetStrafe() : base("TargetStrafe", "Strafe around the current combat target while holding a movement key.", "Movement")
         {
         }
 
@@ -40,7 +40,7 @@ namespace AliceInCradleHack.module.modules.movement
 
         private static ModuleTargetStrafe _instance;
 
-        private NelEnemy _trackedTarget;
+        private M2Mover _trackedTarget;
         private bool _strafing;
         private int _direction = 1;
         private int _lastInputDirection;
@@ -95,8 +95,8 @@ namespace AliceInCradleHack.module.modules.movement
                 return;
             }
 
-            NelEnemy target = ModuleTarget.CurrentTarget;
-            if (!ModuleTarget.IsValidTarget(target))
+            M2Mover target = GetTarget(pr);
+            if (!TargetSelector.IsValidTarget(target))
             {
                 ResetTracking();
                 return;
@@ -147,13 +147,21 @@ namespace AliceInCradleHack.module.modules.movement
             PhyAccessor(pr).walk_xspeed = velocity;
         }
 
-        private void GetTurningPoints(PR pr, NelEnemy target, out float leftPoint, out float rightPoint)
+        private M2Mover GetTarget(PR pr)
+        {
+            M2Mover tracked = ModuleKillAura.TargetTracker.CurrentTarget;
+            if (TargetSelector.IsValidTarget(tracked)) return tracked;
+
+            return TargetSelector.SelectTarget(pr, FollowRange.Get(), TargetPriority.Distance);
+        }
+
+        private void GetTurningPoints(PR pr, M2Mover target, out float leftPoint, out float rightPoint)
         {
             float playerRightWidth = Math.Max(0f, pr.mright - pr.x);
             float playerLeftWidth = Math.Max(0f, pr.x - pr.mleft);
             float gap = Range.Get();
 
-            // Place the player's hitbox, rather than its center, outside the enemy hitbox.
+            // Place the player's hitbox, rather than its center, outside the target hitbox.
             leftPoint = target.mleft - gap - playerRightWidth;
             rightPoint = target.mright + gap + playerLeftWidth;
         }

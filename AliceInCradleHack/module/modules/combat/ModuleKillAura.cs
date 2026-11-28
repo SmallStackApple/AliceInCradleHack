@@ -1,6 +1,6 @@
 using AliceInCradleHack.config;
-using AliceInCradleHack.module.modules.combat.target;
 using AliceInCradleHack.utils.client;
+using AliceInCradleHack.utils.combat;
 using AliceInCradleHack.utils.game;
 using HarmonyLib;
 using m2d;
@@ -26,13 +26,34 @@ namespace AliceInCradleHack.module.modules.combat
     }
 
     /// <summary>
-    /// Attacks the shared Target module's enemy through the native punch state machine.
+    /// Selects and attacks movers through the native punch state machine.
     /// </summary>
     public class ModuleKillAura : Module
     {
-        public ModuleKillAura() : base("KillAura", "Automatically attacks the current Target with native melee attacks.", "Combat")
+        public ModuleKillAura() : base("KillAura", "Automatically selects and attacks nearby targets with native melee attacks.", "Combat")
         {
         }
+
+        [SettingGroup("Target", "Target search, type filtering and sorting.")]
+        public readonly EnumChoiceValue<TargetPriority> Priority = new(TargetPriority.Health, "Primary target sorting rule. Targets with unknown health are sorted last.");
+
+        [SettingGroup("Target")]
+        public readonly RangedValue<float> ScanRange = new(8f, 0.5f, 30f, "", "Maximum target search distance.");
+
+        [SettingGroup("Target")]
+        public readonly Value<bool> TargetEnemies = new(true, "Allow native NelEnemy targets.");
+
+        [SettingGroup("Target")]
+        public readonly Value<bool> TargetAttackables = new(true, "Allow non-enemy M2Attackable targets.");
+
+        [SettingGroup("Target")]
+        public readonly Value<bool> TargetMovers = new(false, "Allow regular M2Mover targets that are not M2Attackable.");
+
+        [SettingGroup("Target")]
+        public readonly EnumChoiceValue<TargetFilterMode> ClassFilterMode = new(TargetFilterMode.Disabled, "How the target class list is applied.");
+
+        [SettingGroup("Target")]
+        public readonly StringListValue TargetClassPatterns = new(null, "Class names or wildcard patterns used by the target filter.");
 
         public readonly EnumChoiceValue<KillAuraRangeMode> RangeMode = new(KillAuraRangeMode.Auto, "Auto reads the equipped cane and long-reach enhancer.");
         public readonly RangedValue<float> ManualRange = new(2.5f, 0.25f, 12f, "", "Attack distance used in Manual mode or as a fallback.");
@@ -47,6 +68,7 @@ namespace AliceInCradleHack.module.modules.combat
         private readonly Random _random = new();
 
         private static ModuleKillAura _instance;
+        private static readonly MethodInfo RunPreMethod = AccessTools.Method(typeof(PR), nameof(PR.runPre));
         private static readonly MethodInfo RunPunchCheckMethod = AccessTools.Method(typeof(M2PrSkill), "runPunchCheck");
         private static readonly MethodInfo ExecuteBasicPunchMethod = AccessTools.Method(typeof(M2PrSkill), "executeBasicPunch");
         private static readonly MethodInfo RefineMoveKeyMethod = AccessTools.Method(typeof(M2MoverPr), "refineMoveKey", new[] { typeof(bool) });
@@ -60,11 +82,25 @@ namespace AliceInCradleHack.module.modules.combat
 
         internal static ModuleKillAura Instance => _instance;
 
+        public static TargetTracker TargetTracker { get; } = new TargetTracker();
+
+        public override void Initialize()
+        {
+            // Keep registration idempotent if the module manager is reinitialized.
+            TargetTracker.TargetChanged -= OnTargetChanged;
+            TargetTracker.TargetChanged += OnTargetChanged;
+        }
+
         public override void Enable()
         {
             _instance = this;
             _nextAttackTime = 0.0;
 
+            if (RunPreMethod != null)
+            {
+                _harmony.Patch(RunPreMethod,
+                    prefix: new HarmonyMethod(typeof(ModuleKillAura), nameof(RunPrePrefix)));
+            }
             if (RunPunchCheckMethod != null)
             {
                 _harmony.Patch(RunPunchCheckMethod,
@@ -87,6 +123,42 @@ namespace AliceInCradleHack.module.modules.combat
             _harmony.UnpatchAll(_harmony.Id);
             _instance = null;
             _nextAttackTime = 0.0;
+            TargetTracker.ClearTarget();
+        }
+
+        private static void RunPrePrefix(PR __instance)
+        {
+            ModuleKillAura module = _instance;
+            if (module == null || !ReferenceEquals(__instance, GameNelM2DBase.PlayerNoel)) return;
+
+            try
+            {
+                TargetTracker.Update(__instance, module.ScanRange.Get(), module.Priority.Get(), module.IsAllowedTarget);
+            }
+            catch (Exception ex)
+            {
+                Log.Error("[KillAura] error while updating target", ex);
+                TargetTracker.ClearTarget();
+            }
+        }
+
+        private bool IsAllowedTarget(M2Mover target)
+        {
+            bool typeAllowed;
+            if (target is NelEnemy)
+                typeAllowed = TargetEnemies.Get();
+            else if (target is m2d.M2Attackable)
+                typeAllowed = TargetAttackables.Get();
+            else
+                typeAllowed = TargetMovers.Get();
+
+            return typeAllowed && TargetSelector.MatchesClassFilter(
+                target, ClassFilterMode.Get(), TargetClassPatterns.Items);
+        }
+
+        private static void OnTargetChanged(object sender, TargetChangedEventArgs eventArgs)
+        {
+            CombatManager.ReportTarget(eventArgs.Target);
         }
 
         private static void RunPunchCheckPrefix(M2PrSkill __instance, float TS)
@@ -117,8 +189,8 @@ namespace AliceInCradleHack.module.modules.combat
             MagicItem heldMagic = CurMgAccessor(skill);
             if (!AllowMagicShotgun.Get() && heldMagic != null && !heldMagic.killed) return;
 
-            NelEnemy target = ModuleTarget.CurrentTarget;
-            if (!ModuleTarget.IsValidTarget(target)) return;
+            M2Mover target = TargetTracker.CurrentTarget;
+            if (!TargetSelector.IsValidTarget(target)) return;
 
             float dx = target.x - pr.x;
             float dy = target.y - pr.y;
@@ -136,8 +208,8 @@ namespace AliceInCradleHack.module.modules.combat
         {
             if (_instance == null || !IsLocalPlayerSkill(__instance)) return;
 
-            NelEnemy target = ModuleTarget.CurrentTarget;
-            if (!ModuleTarget.IsValidTarget(target)) return;
+            M2Mover target = TargetTracker.CurrentTarget;
+            if (!TargetSelector.IsValidTarget(target)) return;
 
             PR pr = __instance.Pr;
             pr.setAim(target.x >= pr.x ? AIM.R : AIM.L, false);
@@ -155,8 +227,8 @@ namespace AliceInCradleHack.module.modules.combat
             bool right = pr.isRO(0, false);
             if (left == right) return;
 
-            NelEnemy target = ModuleTarget.CurrentTarget;
-            if (!ModuleTarget.IsValidTarget(target)) return;
+            M2Mover target = TargetTracker.CurrentTarget;
+            if (!TargetSelector.IsValidTarget(target)) return;
 
             int aimDirection = target.x >= pr.x ? 1 : -1;
             int inputDirection = right ? 1 : -1;

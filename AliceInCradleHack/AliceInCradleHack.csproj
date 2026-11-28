@@ -664,8 +664,6 @@
     <Compile Include="script\LuaScriptManager.cs" />
     <Compile Include="module\modules\combat\ModuleCritical.cs" />
     <Compile Include="module\modules\combat\ModuleKillAura.cs" />
-    <Compile Include="module\modules\combat\target\ModuleTarget.cs" />
-    <Compile Include="module\modules\combat\target\TargetHud.cs" />
     <Compile Include="module\modules\combat\ModuleKeepSprint.cs" />
     <Compile Include="module\modules\combat\ModuleInfiniteShield.cs" />
     <Compile Include="module\modules\combat\ModuleKeepShield.cs" />
@@ -682,6 +680,8 @@
     <Compile Include="module\modules\visual\ModuleMosaicRemove.cs" />
     <Compile Include="module\modules\visual\hypixel\ModuleHypixel.cs" />
     <Compile Include="module\modules\visual\hypixel\HypixelHud.cs" />
+    <Compile Include="module\modules\visual\targethud\ModuleTargetHud.cs" />
+    <Compile Include="module\modules\visual\targethud\TargetHud.cs" />
     <Compile Include="patch\Patch.cs" />
     <Compile Include="patch\PatchManager.cs" />
     <Compile Include="patch\patches\PatchM2dM2Attackable.cs" />
@@ -696,6 +696,9 @@
     <Compile Include="utils\client\IntroSplash.cs" />
     <Compile Include="utils\client\Notification.cs" />
     <Compile Include="utils\client\OnGuiRenderer.cs" />
+    <Compile Include="utils\combat\CombatManager.cs" />
+    <Compile Include="utils\combat\TargetSelector.cs" />
+    <Compile Include="utils\combat\TargetTracker.cs" />
     <Compile Include="utils\game\M2Attackable.cs" />
     <Compile Include="utils\game\NelItemManager.cs" />
     <Compile Include="utils\game\NelM2DBase.cs" />
