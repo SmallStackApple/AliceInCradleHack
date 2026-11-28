@@ -1,0 +1,16 @@
+<Project>
+  <!--
+    Compile-only references supplied by the running client. Keeping these out of
+    ReferenceCopyLocalPaths prevents host assemblies from entering plugin packages.
+  -->
+  <ItemGroup>
+    <Reference Include="AliceInCradleHack">
+      <HintPath>$(MSBuildThisFileDirectory)..\refs\net481\AliceInCradleHack.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="0Harmony" Condition="Exists('$(MSBuildThisFileDirectory)..\refs\net481\0Harmony.dll')">
+      <HintPath>$(MSBuildThisFileDirectory)..\refs\net481\0Harmony.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+</Project>

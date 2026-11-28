@@ -1,0 +1,111 @@
+<Project>
+  <PropertyGroup>
+    <AliceInCradleHackPluginId Condition="'$(AliceInCradleHackPluginId)' == ''">$(AssemblyName)</AliceInCradleHackPluginId>
+    <AliceInCradleHackPluginPackageRoot Condition="'$(AliceInCradleHackPluginPackageRoot)' == ''">$(OutDir)plugin\</AliceInCradleHackPluginPackageRoot>
+    <AliceInCradleHackPluginPackageDir>$(AliceInCradleHackPluginPackageRoot)$(AliceInCradleHackPluginId)\</AliceInCradleHackPluginPackageDir>
+    <AliceInCradleHackPluginZipPath Condition="'$(AliceInCradleHackPluginZipPath)' == ''">$(OutDir)$(AliceInCradleHackPluginId)-$(Version).zip</AliceInCradleHackPluginZipPath>
+    <AliceInCradleHackClientDir Condition="'$(AliceInCradleHackClientDir)' == '' And '$(ALICE_IN_CRADLE_CLIENT)' != ''">$(ALICE_IN_CRADLE_CLIENT)</AliceInCradleHackClientDir>
+    <AliceInCradleHackClientDir Condition="'$(AliceInCradleHackClientDir)' == '' And Exists('$(MSBuildProjectDirectory)\..\AliceInCradleHack\build')">$(MSBuildProjectDirectory)\..\AliceInCradleHack\build</AliceInCradleHackClientDir>
+    <AliceInCradleHackReadyToInjectDir Condition="'$(AliceInCradleHackReadyToInjectDir)' == ''">$(OutDir)ready-to-inject\</AliceInCradleHackReadyToInjectDir>
+  </PropertyGroup>
+
+  <!--
+    Optional game references. Example:
+      <PropertyGroup>
+        <AliceInCradleHackGameManagedDir>C:\Games\AliceInCradle\AliceInCradle_Data\Managed</AliceInCradleHackGameManagedDir>
+      </PropertyGroup>
+      <ItemGroup>
+        <GameReference Include="Assembly-CSharp" />
+        <GameReference Include="UnityEngine.CoreModule" />
+      </ItemGroup>
+    Game assemblies are compile-only and are never copied into the plugin package.
+  -->
+  <Target Name="ResolveAliceInCradleHackGameReferences" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="'@(GameReference)' != '' And '$(AliceInCradleHackGameManagedDir)' == ''"
+           Text="GameReference items require the AliceInCradleHackGameManagedDir property to point to the local game's Managed directory." />
+    <Error Condition="'@(GameReference)' != '' And !Exists('$(AliceInCradleHackGameManagedDir)')"
+           Text="AliceInCradleHackGameManagedDir does not exist: $(AliceInCradleHackGameManagedDir)" />
+    <ItemGroup Condition="'@(GameReference)' != ''">
+      <Reference Include="@(GameReference)">
+        <HintPath>$(AliceInCradleHackGameManagedDir)\%(GameReference.Identity).dll</HintPath>
+        <Private>false</Private>
+      </Reference>
+    </ItemGroup>
+    <Error Condition="'@(GameReference)' != '' And !Exists('$(AliceInCradleHackGameManagedDir)\%(GameReference.Identity).dll')"
+           Text="Game reference '%(GameReference.Identity)' was not found in $(AliceInCradleHackGameManagedDir)." />
+  </Target>
+
+  <!--
+    Create a deployment-ready directory after every build. The package directory
+    is rebuilt to prevent removed source files or dependencies from becoming stale.
+  -->
+  <Target Name="CreateAliceInCradleHackPluginPackage" AfterTargets="Build">
+    <RemoveDir Directories="$(AliceInCradleHackPluginPackageDir)" />
+    <MakeDir Directories="$(AliceInCradleHackPluginPackageDir)" />
+
+    <ItemGroup>
+      <_AliceInCradleHackPluginDependency Include="@(ReferenceCopyLocalPaths)"
+                                             Condition="'%(Extension)' == '.dll'" />
+    </ItemGroup>
+
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(AliceInCradleHackPluginPackageDir)" />
+    <Copy SourceFiles="$(TargetDir)$(TargetName).pdb"
+          DestinationFolder="$(AliceInCradleHackPluginPackageDir)"
+          Condition="Exists('$(TargetDir)$(TargetName).pdb')" />
+    <Copy SourceFiles="@(PluginContent)"
+          DestinationFiles="@(PluginContent->'$(AliceInCradleHackPluginPackageDir)%(RecursiveDir)%(Filename)%(Extension)')" />
+    <Copy SourceFiles="@(_AliceInCradleHackPluginDependency)"
+          DestinationFolder="$(AliceInCradleHackPluginPackageDir)lib\"
+          Condition="'@(_AliceInCradleHackPluginDependency)' != ''" />
+
+    <Message Importance="High"
+             Text="AliceInCradleHack plugin package: $(AliceInCradleHackPluginPackageDir)" />
+  </Target>
+
+  <!-- Run: dotnet build -c Release -t:PackagePlugin -->
+  <Target Name="PackagePlugin" DependsOnTargets="Build">
+    <Delete Files="$(AliceInCradleHackPluginZipPath)" Condition="Exists('$(AliceInCradleHackPluginZipPath)')" />
+    <Exec Command="powershell.exe -NoLogo -NoProfile -NonInteractive -Command &quot;Compress-Archive -LiteralPath '$(AliceInCradleHackPluginPackageDir)' -DestinationPath '$(AliceInCradleHackPluginZipPath)' -Force&quot;" />
+    <Message Importance="High" Text="AliceInCradleHack plugin ZIP: $(AliceInCradleHackPluginZipPath)" />
+  </Target>
+
+  <!--
+    Build a clean, portable client directory containing this plugin. This target
+    only generates files: it never starts the game or runs the injector.
+
+    Client directory precedence:
+      1. AliceInCradleHackClientDir MSBuild property
+      2. ALICE_IN_CRADLE_CLIENT environment variable
+      3. ../AliceInCradleHack/build relative to the plugin project
+  -->
+  <Target Name="PackageReadyToInject" DependsOnTargets="Build">
+    <Error Condition="'$(AliceInCradleHackClientDir)' == ''"
+           Text="AliceInCradleHackClientDir is not set. Point it to a built client directory, set ALICE_IN_CRADLE_CLIENT, or place the AliceInCradleHack checkout next to this project." />
+    <Error Condition="!Exists('$(AliceInCradleHackClientDir)\AliceInCradleHack.dll')"
+           Text="AliceInCradleHack.dll was not found in $(AliceInCradleHackClientDir). Build the client first." />
+    <Error Condition="!Exists('$(AliceInCradleHackClientDir)\AliceInCradleHackInjector.exe')"
+           Text="AliceInCradleHackInjector.exe was not found in $(AliceInCradleHackClientDir). Build the complete client solution first." />
+    <Error Condition="!Exists('$(AliceInCradleHackClientDir)\lib')"
+           Text="The client lib directory was not found in $(AliceInCradleHackClientDir). Build the complete client solution first." />
+
+    <ItemGroup>
+      <_AliceInCradleHackClientRootFile Include="$(AliceInCradleHackClientDir)\*.*" />
+      <_AliceInCradleHackClientLibFile Include="$(AliceInCradleHackClientDir)\lib\**\*" />
+      <_AliceInCradleHackReadyPluginFile Include="$(AliceInCradleHackPluginPackageDir)**\*" />
+    </ItemGroup>
+
+    <RemoveDir Directories="$(AliceInCradleHackReadyToInjectDir)" />
+    <MakeDir Directories="$(AliceInCradleHackReadyToInjectDir)" />
+    <Copy SourceFiles="@(_AliceInCradleHackClientRootFile)"
+          DestinationFolder="$(AliceInCradleHackReadyToInjectDir)" />
+    <Copy SourceFiles="@(_AliceInCradleHackClientLibFile)"
+          DestinationFiles="@(_AliceInCradleHackClientLibFile->'$(AliceInCradleHackReadyToInjectDir)lib\%(RecursiveDir)%(Filename)%(Extension)')" />
+    <Copy SourceFiles="@(_AliceInCradleHackReadyPluginFile)"
+          DestinationFiles="@(_AliceInCradleHackReadyPluginFile->'$(AliceInCradleHackReadyToInjectDir)Extensions\$(AliceInCradleHackPluginId)\%(RecursiveDir)%(Filename)%(Extension)')" />
+
+    <Message Importance="High"
+             Text="AliceInCradleHack ready-to-inject directory: $(AliceInCradleHackReadyToInjectDir)" />
+    <Message Importance="High"
+             Text="Start the game, then run AliceInCradleHackInjector.exe from this directory." />
+  </Target>
+</Project>

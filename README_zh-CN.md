@@ -50,6 +50,24 @@ An injection hack for Alice In Cradle
 
 ## 扩展开发 (Extension)
 
+### SDK 与项目模板
+
+推荐使用 [插件开发套件](sdk/README.md)，无需复制宿主、Unity 和游戏 DLL：
+
+```powershell
+# 首次从源码安装模板
+dotnet new install ./sdk/templates/AliceInCradleHack.Plugin
+dotnet new aic-plugin -n MyPlugin
+
+# 在插件项目中构建部署目录或 ZIP
+dotnet build -c Release
+dotnet build -c Release -t:PackagePlugin
+# 可选：生成已安装插件的完整客户端目录
+dotnet build -c Release -t:PackageReadyToInject
+```
+
+普通构建输出可直接部署的 `bin/Release/net481/plugin/MyPlugin/` 目录。SDK 包构建、模板安装、本地 NuGet 源和可选游戏引用详见 [sdk/README.md](sdk/README.md)。
+
 ### 目录结构
 扩展以**一级子目录**的形式放置于 `<主目录>\Extensions\` 下，初始化时每个子目录会被自动扫描加载。
 每个扩展独占一个文件夹，依赖放在自己的 `lib\` 子目录中，互不共享，实现依赖隔离。

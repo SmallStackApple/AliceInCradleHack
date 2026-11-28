@@ -55,6 +55,24 @@ This project and all **derivative works** developed based on it are licensed und
 
 ## Extension Development
 
+### SDK and Project Template
+
+Use the [extension development kit](sdk/README.md) instead of copying host, Unity, and game DLLs:
+
+```powershell
+# Install the template from source once
+dotnet new install ./sdk/templates/AliceInCradleHack.Plugin
+dotnet new aic-plugin -n MyPlugin
+
+# Build a deployment directory or ZIP in the plugin project
+dotnet build -c Release
+dotnet build -c Release -t:PackagePlugin
+# Optional: generate a complete client directory with the plugin installed
+dotnet build -c Release -t:PackageReadyToInject
+```
+
+A normal build creates the deployable `bin/Release/net481/plugin/MyPlugin/` directory. See [sdk/README.md](sdk/README.md) for SDK packaging, template installation, local NuGet sources, and optional game references.
+
 ### Directory Layout
 
 Each extension lives in its own first-level subfolder under `<mainFolder>\Extensions\` and is scanned

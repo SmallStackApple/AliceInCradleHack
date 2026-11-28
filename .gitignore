@@ -24,6 +24,8 @@ AliceInCradleHack/[Ll]og/
 AliceInCradleHack/[Ll]ogs/
 Injector/[Bb]in/
 Injector/[Oo]bj/
+sdk/**/[Bb]in/
+sdk/**/[Oo]bj/
 /build/
 
 # .NET Core

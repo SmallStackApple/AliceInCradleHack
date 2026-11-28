@@ -34,16 +34,40 @@ jobs:
     - name: Build solution
       run: msbuild AliceInCradleHack.sln /p:Configuration=Release /p:Platform=x64
 
+    - name: Pack extension SDK
+      run: dotnet pack sdk/AliceInCradleHack.Sdk/AliceInCradleHack.Sdk.csproj -c Release -p:AliceInCradleHackSkipHostBuild=true
+
+    - name: Verify extension template
+      shell: pwsh
+      run: |
+        dotnet new install ./sdk/templates/AliceInCradleHack.Plugin
+        $projectDir = Join-Path $env:RUNNER_TEMP 'AliceInCradleHack.TemplateSmoke'
+        dotnet new aic-plugin -n TemplateSmoke -o $projectDir
+        $project = Join-Path $projectDir 'TemplateSmoke.csproj'
+        dotnet restore $project --source "$PWD/artifacts/sdk" --source https://api.nuget.org/v3/index.json
+        if ($LASTEXITCODE -ne 0) { throw 'Template restore failed.' }
+        dotnet build $project -c Release -t:PackageReadyToInject --no-restore -p:AliceInCradleHackClientDir="$PWD/build"
+        if ($LASTEXITCODE -ne 0) { throw 'Template build failed.' }
+        $readyDir = Join-Path $projectDir 'bin/Release/net481/ready-to-inject'
+        foreach ($required in @('AliceInCradleHack.dll', 'AliceInCradleHackInjector.exe', 'Extensions/TemplateSmoke/TemplateSmoke.dll')) {
+          if (-not (Test-Path -LiteralPath (Join-Path $readyDir $required) -PathType Leaf)) {
+            throw "Ready-to-inject file is missing: $required"
+          }
+        }
+
     - name: Upload build artifacts
       uses: actions/upload-artifact@v7
       with:
         name: release-build
         path: |
           build/**
+          artifacts/sdk/*.nupkg
+          sdk/templates/**
           THIRD-PARTY-NOTICES.md
           LICENSE
           licenses/**
         retention-days: 7
+        include-hidden-files: true
 
     # Package the unified build folder (injector exe + hack dll + lib) on tag pushes
     - name: Package release artifact
@@ -57,7 +81,9 @@ jobs:
       if: startsWith(github.ref, 'refs/tags/v')
       uses: softprops/action-gh-release@v2
       with:
-        files: ./AliceInCradleHack_${{ github.ref_name }}.zip
+        files: |
+          ./AliceInCradleHack_${{ github.ref_name }}.zip
+          ./artifacts/sdk/*.nupkg
         generate_release_notes: true
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <PackageId>AliceInCradleHack.Sdk</PackageId>
+    <Version>0.1.1</Version>
+    <Authors>AliceInCradleHack contributors</Authors>
+    <Description>Compile-time SDK, MSBuild packaging targets, and optional game references for AliceInCradleHack extensions.</Description>
+    <PackageTags>AliceInCradleHack;AliceInCradle;plugin;extension;sdk</PackageTags>
+    <PackageProjectUrl>https://github.com/SmallStackApple/AliceInCradleHack</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/SmallStackApple/AliceInCradleHack</RepositoryUrl>
+    <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <PackageOutputPath>$(MSBuildProjectDirectory)\..\..\artifacts\sdk</PackageOutputPath>
+    <!-- Assemblies are deliberately exposed through compile-only build props,
+         rather than conventional lib/ref assets that NuGet would copy locally. -->
+    <NoWarn>$(NoWarn);NU5100;NU5128;NU5131</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <None Include="build\AliceInCradleHack.Sdk.props" Pack="true" PackagePath="build\" />
+    <None Include="build\AliceInCradleHack.Sdk.targets" Pack="true" PackagePath="build\" />
+    <None Include="..\..\build\AliceInCradleHack.dll" Pack="true" PackagePath="refs\net481\" Link="refs\net481\AliceInCradleHack.dll" />
+    <None Include="..\..\packages\Lib.Harmony.2.4.2\lib\net48\0Harmony.dll" Pack="true" PackagePath="refs\net481\" Link="refs\net481\0Harmony.dll" />
+    <None Include="..\..\LICENSE" Pack="true" PackagePath="\" Link="LICENSE" />
+    <None Include="..\..\THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="\" Link="THIRD-PARTY-NOTICES.md" />
+  </ItemGroup>
+
+  <!-- A standalone SDK pack builds the matching Release client and injector first.
+       CI can skip this after building the solution by setting the property to true. -->
+  <Target Name="BuildAliceInCradleHackHost" BeforeTargets="GenerateNuspec"
+          Condition="'$(AliceInCradleHackSkipHostBuild)' != 'true'">
+    <MSBuild Projects="..\..\AliceInCradleHack.sln"
+             Targets="Build"
+             Properties="Configuration=Release;Platform=x64" />
+  </Target>
+</Project>
