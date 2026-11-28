@@ -56,6 +56,11 @@ namespace AliceInCradleHack.module.modules.combat
         /// </summary>
         public readonly Value<bool> KeepCharge = new(true, "Charged magic is not depleted while holding the attack key; releasing exhausts it.");
 
+        /// <summary>
+        /// Turns native light attacks into fully-charged magic shotgun attacks.
+        /// </summary>
+        public readonly Value<bool> AutoShotgunAttack = new(false, "Instantly fully charge the selected magic when a light attack executes.");
+
         private readonly Harmony _harmony = new("aliceincradlehack.modules.combat.rapidattack");
 
         private static ModuleRapidAttack _instance;
@@ -74,6 +79,8 @@ namespace AliceInCradleHack.module.modules.combat
         private static readonly MethodInfo GetCastingTimeScaleMethod = AccessTools.Method(typeof(PR), "getCastingTimeScale");
         private static readonly MethodInfo SetPunchDeclineTimeMethod = AccessTools.Method(typeof(M2PrSkill), "set_punch_decline_time");
         private static readonly MethodInfo RunPunchCheckMethod = AccessTools.Method(typeof(M2PrSkill), "runPunchCheck");
+        private static readonly MethodInfo ExecuteBasicPunchMethod = AccessTools.Method(typeof(M2PrSkill), "executeBasicPunch");
+        private static readonly MethodInfo ReawakeMagicMethod = AccessTools.Method(typeof(M2PrSkill), "reawakeMagic");
         private static readonly MethodInfo IsMagicOMethod = AccessTools.Method(typeof(M2PrAssistant), "isMagicO");
         private static readonly MethodInfo DigestShotgunHoldMpMethod = AccessTools.Method(typeof(M2PrSkill), "digestShotgunHoldMp");
         private static readonly MethodInfo RunPreMethod = AccessTools.Method(typeof(PR), nameof(PR.runPre));
@@ -125,6 +132,13 @@ namespace AliceInCradleHack.module.modules.combat
                 _harmony.Patch(
                     RunPunchCheckMethod,
                     prefix: new HarmonyMethod(typeof(ModuleRapidAttack), nameof(RunPunchCheckPrefix))
+                );
+            }
+            if (ExecuteBasicPunchMethod != null)
+            {
+                _harmony.Patch(
+                    ExecuteBasicPunchMethod,
+                    prefix: new HarmonyMethod(typeof(ModuleRapidAttack), nameof(ExecuteBasicPunchPrefix))
                 );
             }
             if (DigestShotgunHoldMpMethod != null)
@@ -202,6 +216,42 @@ namespace AliceInCradleHack.module.modules.combat
             // their real input state so getPunchVariation can select the requested skill.
             __instance.punch_t = -0.0001f;
             _lastAutoFireFrame = IN.totalframe;
+        }
+
+        private static void ExecuteBasicPunchPrefix(M2PrSkill __instance)
+        {
+            ModuleRapidAttack module = _instance;
+            if (module == null || !module.AutoShotgunAttack.Get()) return;
+            if (!IsLocalPlayerSkill(__instance) || __instance.cane_itemdropped) return;
+
+            try
+            {
+                MagicItem curMg = CurMgAccessor(__instance);
+                if (curMg == null || curMg.killed)
+                {
+                    if (curMg != null)
+                        __instance.killHoldMagic(false, false, false);
+
+                    if (__instance.MagicSel == null || ReawakeMagicMethod == null) return;
+                    MGKIND kind = __instance.MagicSel.GetCurent(false);
+                    if (kind == MGKIND.NONE) return;
+                    if (!(bool)ReawakeMagicMethod.Invoke(__instance, new object[] { kind })) return;
+
+                    curMg = CurMgAccessor(__instance);
+                }
+
+                if (curMg == null || curMg.killed) return;
+
+                // executeSmallAttack reads CurMg immediately after this prefix and therefore
+                // turns the current native light attack into a fully-charged shotgun hit.
+                curMg.t = curMg.casttime;
+                MpHoldAccessor(__instance) = curMg.reduce_mp;
+                MpOverholdAccessor(__instance) = 0f;
+            }
+            catch (Exception ex)
+            {
+                Log.Error("[RapidAttack] error in AutoShotgunAttack prefix", ex);
+            }
         }
 
         private static void DigestShotgunPrefix(M2PrSkill __instance)

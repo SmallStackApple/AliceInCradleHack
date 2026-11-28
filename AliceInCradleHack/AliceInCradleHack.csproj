@@ -663,6 +663,9 @@
     <Compile Include="script\LuaScriptInfo.cs" />
     <Compile Include="script\LuaScriptManager.cs" />
     <Compile Include="module\modules\combat\ModuleCritical.cs" />
+    <Compile Include="module\modules\combat\ModuleKillAura.cs" />
+    <Compile Include="module\modules\combat\target\ModuleTarget.cs" />
+    <Compile Include="module\modules\combat\target\TargetHud.cs" />
     <Compile Include="module\modules\combat\ModuleKeepSprint.cs" />
     <Compile Include="module\modules\combat\ModuleInfiniteShield.cs" />
     <Compile Include="module\modules\combat\ModuleKeepShield.cs" />
@@ -670,6 +673,7 @@
     <Compile Include="module\modules\combat\ModuleTpAura.cs" />
     <Compile Include="module\modules\combat\ModuleRapidAttack.cs" />
     <Compile Include="module\modules\movement\ModuleInfiniteJump.cs" />
+    <Compile Include="module\modules\movement\ModuleTargetStrafe.cs" />
     <Compile Include="module\modules\misc\ModuleDiscordRPC.cs" />
     <Compile Include="module\modules\misc\ModuleKillSound.cs" />
     <Compile Include="module\modules\misc\ModuleHitSound.cs" />

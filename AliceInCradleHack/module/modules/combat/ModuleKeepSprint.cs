@@ -36,9 +36,16 @@ namespace AliceInCradleHack.module.modules.combat
         /// </summary>
         public readonly Value<bool> IncludeShieldAttacks = new(true, "Apply to shield bush and shield lariat attacks.");
 
+        /// <summary>
+        /// Allow native jumping without leaving the current attack state.
+        /// </summary>
+        public readonly Value<bool> AllowJump = new(true, "Allow jumping during enabled attack states without interrupting the attack.");
+
         private readonly Harmony _harmony = new("aliceincradlehack.modules.combat.keepsprint");
 
         private static readonly MethodInfo RefineMoveKeyMethod = AccessTools.Method(typeof(M2MoverPr), "refineMoveKey", new[] { typeof(bool) });
+        private static readonly MethodInfo SkillRunPreMethod = AccessTools.Method(typeof(M2PrSkill), "runPre");
+        private static readonly MethodInfo CanJumpInitMethod = AccessTools.Method(typeof(PR), "canJumpInit");
         private static readonly MethodInfo RunDashPunchMethod = AccessTools.Method(typeof(M2PrSkill), "runDashPunch");
         private static readonly MethodInfo RunEvadeInputtingMethod = AccessTools.Method(
             typeof(M2PrSkillShieldEvade), "runEvadeInputting",
@@ -62,6 +69,8 @@ namespace AliceInCradleHack.module.modules.combat
         );
         private static readonly MethodInfo CalcWalkSpeedMethod = AccessTools.Method(typeof(PR), "calcWalkSpeed", new[] { typeof(int) });
         private static readonly AccessTools.FieldRef<M2Mover, M2Phys> PhyAccessor = AccessTools.FieldRefAccess<M2Mover, M2Phys>("Phy");
+        private static readonly AccessTools.FieldRef<M2MoverPr, float> JumpPushingAccessor = AccessTools.FieldRefAccess<M2MoverPr, float>("jump_pushing");
+        private static readonly AccessTools.FieldRef<M2MoverPr, M2MoverPr.PR_MNP> ManipAccessor = AccessTools.FieldRefAccess<M2MoverPr, M2MoverPr.PR_MNP>("manip");
         private static readonly FieldInfo StateField = AccessTools.Field(typeof(PR), "state");
 
         private static ModuleKeepSprint _instance;
@@ -69,6 +78,13 @@ namespace AliceInCradleHack.module.modules.combat
         public override void Enable()
         {
             _instance = this;
+            if (SkillRunPreMethod != null)
+            {
+                _harmony.Patch(
+                    SkillRunPreMethod,
+                    postfix: new HarmonyMethod(typeof(ModuleKeepSprint), nameof(SkillRunPrePostfix))
+                );
+            }
             if (RefineMoveKeyMethod != null)
             {
                 _harmony.Patch(
@@ -113,6 +129,15 @@ namespace AliceInCradleHack.module.modules.combat
             _harmony.UnpatchAll(_harmony.Id);
         }
 
+        private static void SkillRunPrePostfix(M2PrSkill __instance, ref M2MoverPr.PR_MNP __result)
+        {
+            if (_instance == null || __instance?.Pr == null) return;
+            if (!ShouldAllowJump(__instance.Pr)) return;
+
+            // Remove only the jump restriction. Other attack movement restrictions remain intact.
+            __result &= ~M2MoverPr.PR_MNP.NO_JUMP;
+        }
+
         private static void RefineMoveKeyPostfix(M2MoverPr __instance)
         {
             if (_instance == null) return;
@@ -120,10 +145,9 @@ namespace AliceInCradleHack.module.modules.combat
             if (!pr.is_alive) return;
             if (pr.isMoveScriptActive(false)) return;
 
-            bool isLightAttack = pr.isPunchState()
-                && (!pr.isSpecialPunchState()
-                    || (_instance.IncludeAirPunch.Get() && pr.isAirPunchState()));
+            if (ShouldAllowJump(pr)) TryAllowJump(pr);
 
+            bool isLightAttack = IsLightAttack(pr);
             bool isMagicShotgun = _instance.IncludeMagicShotgun.Get() && pr.isMagicState();
 
             if (!isLightAttack && !isMagicShotgun) return;
@@ -131,6 +155,50 @@ namespace AliceInCradleHack.module.modules.combat
             int dir = pr.isRO(0, false) ? 1 : pr.isLO(0, false) ? -1 : 0;
             float speed = (float)CalcWalkSpeedMethod.Invoke(pr, new object[] { dir });
             PhyAccessor(pr).walk_xspeed = speed;
+        }
+
+        private static bool IsLightAttack(PR pr)
+        {
+            return pr.isPunchState()
+                && (!pr.isSpecialPunchState()
+                    || (_instance.IncludeAirPunch.Get() && pr.isAirPunchState()));
+        }
+
+        private static bool IsDashPunchState(PR pr)
+        {
+            string name = StateField?.GetValue(pr)?.ToString();
+            return name == "DASHPUNCH" || name == "DASHPUNCH_SHOTGUN";
+        }
+
+        private static bool ShouldAllowJump(PR pr)
+        {
+            if (_instance == null || !_instance.AllowJump.Get()) return false;
+            if (pr == null || !pr.is_alive || pr.isMoveScriptActive(false)) return false;
+
+            return IsLightAttack(pr)
+                || (_instance.IncludeDashPunch.Get() && IsDashPunchState(pr))
+                || (_instance.IncludeMagicShotgun.Get() && pr.isMagicState())
+                || (_instance.IncludeShieldAttacks.Get() && IsShieldAttackState(pr));
+        }
+
+        private static void TryAllowJump(PR pr)
+        {
+            try
+            {
+                if (!pr.isJumpO(0) || pr.jump_hold_lock || pr.is_crouch) return;
+
+                // PR.refineMoveKey can add NO_JUMP again after Skill.runPre returns.
+                ManipAccessor(pr) &= ~M2MoverPr.PR_MNP.NO_JUMP;
+                if (CanJumpInitMethod == null || !(bool)CanJumpInitMethod.Invoke(pr, null)) return;
+
+                // Native runPhysics consumes this marker and performs jumpInitialize, leaving
+                // the current attack state and all native jump effects intact.
+                JumpPushingAccessor(pr) = 20000f;
+            }
+            catch (System.Exception ex)
+            {
+                AliceInCradleHack.utils.client.Log.Error("[KeepSprint] error while starting attack jump", ex);
+            }
         }
 
         private static void DashPunchPostfix(M2PrSkill __instance)

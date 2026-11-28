@@ -4,6 +4,7 @@ using AliceInCradleHack.module.modules.client;
 using AliceInCradleHack.module.modules.client.clickgui;
 using AliceInCradleHack.module.modules.client.island;
 using AliceInCradleHack.module.modules.combat;
+using AliceInCradleHack.module.modules.combat.target;
 using AliceInCradleHack.module.modules.misc;
 using AliceInCradleHack.module.modules.movement;
 using AliceInCradleHack.module.modules.visual;
@@ -58,7 +59,10 @@ namespace AliceInCradleHack.module
                 new ModuleKeepShield(),
                 new ModuleTpAura(),
                 new ModuleRapidAttack(),
+                new ModuleTarget(),
+                new ModuleKillAura(),
                 new ModuleInfiniteJump(),
+                new ModuleTargetStrafe(),
                 new ModuleWebUi(),
                 new ModuleGui(),
                 new ModuleDynamicIsland(),
