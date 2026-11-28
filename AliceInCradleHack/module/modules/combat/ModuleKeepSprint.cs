@@ -229,16 +229,14 @@ namespace AliceInCradleHack.module.modules.combat
                 use_walkspeed = true;
         }
 
-        private static void ChangeStatePrefix(PR __instance, object[] __args, out bool __state)
+        private static void ChangeStatePrefix(PR __instance, ref PR.STATE _state, out bool __state)
         {
             __state = false;
             if (_instance == null || !_instance.IncludeMagicShotgun.Get()) return;
-            if (__args == null || __args.Length != 2) return;
-            if (__args[0]?.ToString() != "EVADE_SHOTGUN") return;
-            if (__args[1]?.ToString() != "PUNCH") return;
+            if (_state != PR.STATE.EVADE_SHOTGUN) return;
 
-            // A shotgun hit normally forces a long backwards evade. Keep the player in normal movement instead.
-            __args[0] = System.Enum.Parse(__args[0].GetType(), "NORMAL");
+            // Cancel both the local shotgun evade and a later forced state rewrite from Kaleidoscopic.
+            _state = PR.STATE.NORMAL;
             __state = true;
         }
 

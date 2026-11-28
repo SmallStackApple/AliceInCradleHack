@@ -54,6 +54,7 @@ namespace AliceInCradleHack.module
                 new ModuleBAGachaBGM(),
                 new ModuleCritical(),
                 new ModuleVelocity(),
+                new ModuleAntiHitStun(),
                 new ModuleKeepSprint(),
                 new ModuleInfiniteShield(),
                 new ModuleKeepShield(),

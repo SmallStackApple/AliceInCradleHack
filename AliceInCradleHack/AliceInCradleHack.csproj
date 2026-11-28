@@ -670,6 +670,7 @@
     <Compile Include="module\modules\combat\ModuleInfiniteShield.cs" />
     <Compile Include="module\modules\combat\ModuleKeepShield.cs" />
     <Compile Include="module\modules\combat\ModuleVelocity.cs" />
+    <Compile Include="module\modules\combat\ModuleAntiHitStun.cs" />
     <Compile Include="module\modules\combat\ModuleTpAura.cs" />
     <Compile Include="module\modules\combat\ModuleRapidAttack.cs" />
     <Compile Include="module\modules\movement\ModuleInfiniteJump.cs" />
