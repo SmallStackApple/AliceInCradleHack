@@ -1,5 +1,6 @@
 using AliceInCradleHack.config;
 using AliceInCradleHack.events;
+using AliceInCradleHack.module.modules.client.clickgui;
 using UnityEngine;
 
 namespace AliceInCradleHack.module.modules.client.island
@@ -28,6 +29,9 @@ namespace AliceInCradleHack.module.modules.client.island
         public readonly RangedValue<int> NotificationDuration = new(3000, 250, 10000, "ms", "How long a notification remains visible.");
         public readonly RangedValue<float> NotificationPadding = new(8f, 0f, 32f, "px", "Horizontal padding around notification text.");
         public readonly RangedValue<float> NotificationMaxWidth = new(640f, 100f, 1200f, "px", "Maximum width of a notification.");
+        public readonly Value<bool> AnimateOnClickGUI = new(true, "When the ClickGUI opens, the island moves down and expands into the panel; closing restores it.");
+        public readonly Value<bool> ClickToOpenClickGui = new(true, "Clicking the dynamic island opens the ClickGUI.");
+        public readonly RangedValue<float> ClickGuiOffsetYPercent = new(6f, 0f, 30f, "%", "How far the island moves down for the ClickGUI, as a percentage of the screen height.");
 
         private static Color ParseColor(string hex, Color fallback)
         {
@@ -53,6 +57,8 @@ namespace AliceInCradleHack.module.modules.client.island
             NotificationDuration.OnChanged(_ => ApplySettings());
             NotificationPadding.OnChanged(_ => ApplySettings());
             NotificationMaxWidth.OnChanged(_ => ApplySettings());
+            AnimateOnClickGUI.OnChanged(_ => ApplySettings());
+            ClickGuiOffsetYPercent.OnChanged(_ => ApplySettings());
 
             ApplySettings();
         }
@@ -72,6 +78,22 @@ namespace AliceInCradleHack.module.modules.client.island
         private void OnXxInPostUpdate(object sender, XxINEvents.UpdateEventArgs e)
         {
             GuiBehaviour.EnsureCreated();
+            HandleIslandClick();
+        }
+
+        private void HandleIslandClick()
+        {
+            if (!ClickToOpenClickGui.Get()) return;
+            if (ClickGui.Instance.IsOpen) return;
+            if (!DynamicIsland.Instance.Enabled) return;
+            if (!Input.GetMouseButtonDown(0)) return;
+
+            // Input.mousePosition is bottom-left origin; GUI rects are top-left origin.
+            var mouseGui = new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y);
+            if (DynamicIsland.Instance.CurrentIslandRect.Contains(mouseGui))
+            {
+                ModuleManager.Instance.ToggleModule("ClickGui");
+            }
         }
 
         private void ApplySettings()
@@ -92,6 +114,8 @@ namespace AliceInCradleHack.module.modules.client.island
             NotificationHudElement.DurationMs = NotificationDuration.Get();
             NotificationHudElement.Padding = NotificationPadding.Get();
             NotificationHudElement.MaxWidth = NotificationMaxWidth.Get();
+            ClickGui.Instance.AttachToIsland = AnimateOnClickGUI.Get();
+            ClickGui.Instance.OffsetYPercent = ClickGuiOffsetYPercent.Get();
         }
     }
 }

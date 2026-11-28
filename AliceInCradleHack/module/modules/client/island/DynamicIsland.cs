@@ -41,6 +41,7 @@ namespace AliceInCradleHack.module.modules.client.island
 
         private readonly List<IHudElement> _elements = new()
         {
+            new clickgui.ClickGuiHudElement(),
             new NotificationHudElement(),
             new WatermarkHudElement()
         };
@@ -53,6 +54,15 @@ namespace AliceInCradleHack.module.modules.client.island
         private IHudElement _activeElement;
         private IHudElement _outgoingElement;
         private long _lastFrameTimestamp;
+
+        /// <summary>The screen-space rect the island occupied during the last render pass.</summary>
+        public Rect CurrentIslandRect { get; private set; }
+
+        /// <summary>True while the ClickGUI is the island's active element.</summary>
+        public bool IsClickGuiAttached => _activeElement is clickgui.ClickGuiHudElement;
+
+        /// <summary>0..1 transition progress of the active element (1 = fully shown).</summary>
+        public float TransitionProgress => _transitionAnim.CurrentValue;
 
         private DynamicIsland()
         {
@@ -123,15 +133,17 @@ namespace AliceInCradleHack.module.modules.client.island
             float islandX = (Screen.width - islandWidth) / 2f;
             const float anchorSize = 25f;
             float anchorCenterY = TopMargin + anchorSize / 2f;
+            float activeOffsetY = _activeElement.HudOffsetY;
             float activeY = _activeElement.HudAnchor == IHudElement.Alignment.Center
-                ? anchorCenterY - islandHeight / 2f
-                : TopMargin;
+                ? anchorCenterY - islandHeight / 2f + activeOffsetY
+                : TopMargin + activeOffsetY;
             float islandY;
             if (_outgoingElement != null && progress < 1f)
             {
+                float outgoingOffsetY = _outgoingElement.HudOffsetY;
                 float outgoingY = _outgoingElement.HudAnchor == IHudElement.Alignment.Center
-                    ? anchorCenterY - islandHeight / 2f
-                    : TopMargin;
+                    ? anchorCenterY - islandHeight / 2f + outgoingOffsetY
+                    : TopMargin + outgoingOffsetY;
                 islandY = Mathf.LerpUnclamped(outgoingY, activeY, progress);
             }
             else
@@ -140,6 +152,7 @@ namespace AliceInCradleHack.module.modules.client.island
             }
 
             var islandRect = new Rect(islandX, islandY, islandWidth, islandHeight);
+            CurrentIslandRect = islandRect;
             if (_activeElement.HasBackground)
             {
                 ImGuiRenderUtil.DrawBackground(islandRect);

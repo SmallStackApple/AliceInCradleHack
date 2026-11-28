@@ -30,7 +30,9 @@ namespace AliceInCradleHack.module.modules.client.island
             radius = Mathf.Max(1, radius);
             if (!_backgroundStyles.TryGetValue(radius, out var style))
             {
-                var texture = CreateRoundedRectTexture(radius * 4, radius * 2, radius);
+                // Leave a two-pixel center strip for Unity's 9-slice renderer. Without it,
+                // the top and bottom border meet exactly and small capsules can show a seam.
+                var texture = CreateRoundedRectTexture(radius * 4 + 2, radius * 2 + 2, radius);
                 style = new GUIStyle
                 {
                     border = new RectOffset(radius, radius, radius, radius),
@@ -87,6 +89,37 @@ namespace AliceInCradleHack.module.modules.client.island
             GUI.Box(rect, GUIContent.none, BackgroundStyle(radius));
             GUI.color = previous;
         }
+
+        /// <summary>
+        /// Draws a solid-tinted rounded rect using the shared rounded texture cache.
+        /// </summary>
+        public static void DrawRoundedRect(Rect rect, Color color, int radius = -1)
+        {
+            var previous = GUI.color;
+            GUI.color = color;
+            if (radius < 0) radius = Mathf.Max(1, Mathf.RoundToInt(rect.height / 2f));
+            GUI.Box(rect, GUIContent.none, BackgroundStyle(radius));
+            GUI.color = previous;
+        }
+
+        /// <summary>
+        /// Draws an animated capsule switch. <paramref name="amount"/> is 0 for off and 1 for on.
+        /// </summary>
+        public static void DrawToggle(Rect capsule, float amount, Color accent)
+        {
+            amount = Mathf.Clamp01(amount);
+            DrawRoundedRect(capsule, Color.Lerp(new Color(1f, 1f, 1f, 0.15f),
+                new Color(accent.r, accent.g, accent.b, 0.9f), amount));
+            float knobSize = Mathf.Max(1f, capsule.height - 4f);
+            float knobX = Mathf.Lerp(capsule.x + 2f, capsule.xMax - knobSize - 2f, amount);
+            DrawRoundedRect(new Rect(knobX, capsule.y + 2f, knobSize, knobSize), Color.white);
+        }
+
+        /// <summary>
+        /// Returns a cached GUIStyle whose normal background is a rounded rect texture
+        /// of the given radius. Clone it if you need per-style customization.
+        /// </summary>
+        public static GUIStyle GetRoundedStyle(int radius) => BackgroundStyle(radius);
 
         public static void DrawLabel(Rect rect, string text, float alpha, float titleFontSize = -1f)
         {

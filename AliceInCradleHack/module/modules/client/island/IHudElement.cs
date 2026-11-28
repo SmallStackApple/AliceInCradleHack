@@ -30,6 +30,11 @@ namespace AliceInCradleHack.module.modules.client.island
 
         Alignment HudAnchor { get; }
 
+        /// <summary>
+        /// Additional vertical offset (px) applied on top of the anchor position.
+        /// </summary>
+        float HudOffsetY { get; }
+
         Size HudSize { get; }
 
         void Render(float x, float y, float width, float height, float alpha);

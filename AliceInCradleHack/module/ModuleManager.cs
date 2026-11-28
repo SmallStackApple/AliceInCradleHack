@@ -1,6 +1,7 @@
 using AliceInCradleHack.config;
 using AliceInCradleHack.events;
 using AliceInCradleHack.module.modules.client;
+using AliceInCradleHack.module.modules.client.clickgui;
 using AliceInCradleHack.module.modules.client.island;
 using AliceInCradleHack.module.modules.combat;
 using AliceInCradleHack.module.modules.misc;
@@ -61,6 +62,7 @@ namespace AliceInCradleHack.module
                 new ModuleWebUi(),
                 new ModuleGui(),
                 new ModuleDynamicIsland(),
+                new ModuleClickGui(),
                 // Add other module instances here
             };
 
