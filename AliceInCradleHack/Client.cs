@@ -1,5 +1,6 @@
 using AliceInCradleHack.command;
 using AliceInCradleHack.extension;
+using AliceInCradleHack.features.global;
 using AliceInCradleHack.module;
 using AliceInCradleHack.patch;
 using AliceInCradleHack.script;
@@ -70,6 +71,7 @@ namespace AliceInCradleHack
                 Log.Info("Applying patches...");
                 Start(PatchManager.Instance);
                 Start(CombatManager.Instance);
+                Start(GlobalManager.Instance);
 
                 Log.Info("Scheduling intro splash...");
                 Start(IntroSplash.Controller);

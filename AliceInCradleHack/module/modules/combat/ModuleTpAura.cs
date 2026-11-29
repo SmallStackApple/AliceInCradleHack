@@ -1,21 +1,14 @@
 using AliceInCradleHack.config;
 using AliceInCradleHack.utils.client;
+using AliceInCradleHack.utils.combat;
 using HarmonyLib;
 using m2d;
 using nel;
 using System;
-using System.Text.RegularExpressions;
 using XX;
 
 namespace AliceInCradleHack.module.modules.combat
 {
-    public enum TargetClassFilterMode
-    {
-        Disabled,
-        Whitelist,
-        Blacklist
-    }
-
     /// <summary>
     /// Port of Kaleidoscopic.Hacks.Neuvilette ("忿怒的报偿 / TP-Aura") rewritten
     /// for the module system. While a fully-charged White Arrow is held, teleports
@@ -32,9 +25,6 @@ namespace AliceInCradleHack.module.modules.combat
         public readonly RangedValue<float> TeleportDistance = new(5.25f, 0.5f, 12f, "", "Distance to stop from the target when teleporting.");
         public readonly RangedValue<float> HorizontalSpeed = new(4f, 0f, 12f, "", "Initial horizontal speed of the white arrow.");
         public readonly RangedValue<float> VerticalSpeed = new(2f, 0f, 12f, "", "Initial vertical speed of the white arrow.");
-        public readonly Value<bool> TargetEnemy = new(false, "Target NelEnemy and its subclasses.");
-        public readonly EnumChoiceValue<TargetClassFilterMode> ClassFilterMode = new(TargetClassFilterMode.Disabled, "How the target class list is applied.");
-        public readonly StringListValue TargetClassPatterns = new(null, "Class names or wildcard patterns used by the target filter.");
 
         private readonly Harmony _harmony = new("aliceincradlehack.modules.combat.tpaura");
 
@@ -94,7 +84,6 @@ namespace AliceInCradleHack.module.modules.combat
             M2Mover[] movers = mp.getVectorMover();
             if (movers == null || movers.Length == 0) return null;
 
-            PRNoel localNoel = AliceInCradleHack.utils.game.NelM2DBase.PlayerNoel;
             float px = pr.x;
             float py = pr.y;
 
@@ -103,7 +92,7 @@ namespace AliceInCradleHack.module.modules.combat
 
             foreach (M2Mover mover in movers)
             {
-                if (mover == null || mover.destructed || ReferenceEquals(mover, localNoel) || !MatchesClassFilter(mover)) continue;
+                if (!TargetSelector.ShouldBeAttacked(mover)) continue;
 
                 float dx = mover.x - px;
                 float dy = mover.y - py;
@@ -116,36 +105,6 @@ namespace AliceInCradleHack.module.modules.combat
             }
 
             return nearest;
-        }
-
-        private bool MatchesClassFilter(M2Mover mover)
-        {
-            if (TargetEnemy.Get() && typeof(NelEnemy).IsAssignableFrom(mover.GetType()))
-                return true;
-
-            TargetClassFilterMode mode = ClassFilterMode.Get();
-            if (mode == TargetClassFilterMode.Disabled) return true;
-
-            bool matches = false;
-            string typeName = mover.GetType().Name;
-            string fullName = mover.GetType().FullName;
-            foreach (string pattern in TargetClassPatterns.Items)
-            {
-                if (WildcardMatches(typeName, pattern) || WildcardMatches(fullName, pattern))
-                {
-                    matches = true;
-                    break;
-                }
-            }
-
-            return mode == TargetClassFilterMode.Whitelist ? matches : !matches;
-        }
-
-        private static bool WildcardMatches(string value, string pattern)
-        {
-            if (string.IsNullOrEmpty(value) || string.IsNullOrEmpty(pattern)) return false;
-            string regex = "^" + Regex.Escape(pattern).Replace("\\*", ".*") + "$";
-            return Regex.IsMatch(value, regex, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         }
 
         private void FireBurst(PR pr, M2PrSkill skill, MagicItem curMagic, M2Mover target)

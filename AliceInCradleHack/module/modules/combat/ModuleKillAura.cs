@@ -41,15 +41,6 @@ namespace AliceInCradleHack.module.modules.combat
         public readonly RangedValue<float> ScanRange = new(8f, 0.5f, 30f, "", "Maximum target search distance.");
 
         [SettingGroup("Target")]
-        public readonly Value<bool> TargetEnemies = new(true, "Allow native NelEnemy targets.");
-
-        [SettingGroup("Target")]
-        public readonly Value<bool> TargetAttackables = new(true, "Allow non-enemy M2Attackable targets.");
-
-        [SettingGroup("Target")]
-        public readonly Value<bool> TargetMovers = new(false, "Allow regular M2Mover targets that are not M2Attackable.");
-
-        [SettingGroup("Target")]
         public readonly EnumChoiceValue<TargetFilterMode> ClassFilterMode = new(TargetFilterMode.Disabled, "How the target class list is applied.");
 
         [SettingGroup("Target")]
@@ -144,15 +135,7 @@ namespace AliceInCradleHack.module.modules.combat
 
         private bool IsAllowedTarget(M2Mover target)
         {
-            bool typeAllowed;
-            if (target is NelEnemy)
-                typeAllowed = TargetEnemies.Get();
-            else if (target is m2d.M2Attackable)
-                typeAllowed = TargetAttackables.Get();
-            else
-                typeAllowed = TargetMovers.Get();
-
-            return typeAllowed && TargetSelector.MatchesClassFilter(
+            return TargetSelector.MatchesClassFilter(
                 target, ClassFilterMode.Get(), TargetClassPatterns.Items);
         }
 
@@ -190,7 +173,7 @@ namespace AliceInCradleHack.module.modules.combat
             if (!AllowMagicShotgun.Get() && heldMagic != null && !heldMagic.killed) return;
 
             M2Mover target = TargetTracker.CurrentTarget;
-            if (!TargetSelector.IsValidTarget(target)) return;
+            if (!TargetSelector.ShouldBeAttacked(target)) return;
 
             float dx = target.x - pr.x;
             float dy = target.y - pr.y;
@@ -209,7 +192,7 @@ namespace AliceInCradleHack.module.modules.combat
             if (_instance == null || !IsLocalPlayerSkill(__instance)) return;
 
             M2Mover target = TargetTracker.CurrentTarget;
-            if (!TargetSelector.IsValidTarget(target)) return;
+            if (!TargetSelector.ShouldBeAttacked(target)) return;
 
             PR pr = __instance.Pr;
             pr.setAim(target.x >= pr.x ? AIM.R : AIM.L, false);
@@ -228,7 +211,7 @@ namespace AliceInCradleHack.module.modules.combat
             if (left == right) return;
 
             M2Mover target = TargetTracker.CurrentTarget;
-            if (!TargetSelector.IsValidTarget(target)) return;
+            if (!TargetSelector.ShouldBeAttacked(target)) return;
 
             int aimDirection = target.x >= pr.x ? 1 : -1;
             int inputDirection = right ? 1 : -1;

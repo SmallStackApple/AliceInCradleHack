@@ -632,6 +632,8 @@
     <Compile Include="events\XxINEvents.cs" />
     <Compile Include="extension\Extension.cs" />
     <Compile Include="extension\ExtensionManager.cs" />
+    <Compile Include="features\global\GlobalManager.cs" />
+    <Compile Include="features\global\GlobalSettingsTarget.cs" />
     <Compile Include="Client.cs" />
     <Compile Include="IClientComponent.cs" />
     <Compile Include="InjectEntry.cs" />
@@ -697,8 +699,11 @@
     <Compile Include="utils\client\Notification.cs" />
     <Compile Include="utils\client\OnGuiRenderer.cs" />
     <Compile Include="utils\combat\CombatManager.cs" />
+    <Compile Include="utils\combat\TargetSelectionValue.cs" />
     <Compile Include="utils\combat\TargetSelector.cs" />
     <Compile Include="utils\combat\TargetTracker.cs" />
+    <Compile Include="utils\combat\TargetType.cs" />
+    <Compile Include="utils\combat\TargetTypeRegistry.cs" />
     <Compile Include="utils\game\M2Attackable.cs" />
     <Compile Include="utils\game\NelItemManager.cs" />
     <Compile Include="utils\game\NelM2DBase.cs" />

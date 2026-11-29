@@ -1,3 +1,4 @@
+using AliceInCradleHack.features.global;
 using m2d;
 using nel;
 using System;
@@ -22,8 +23,7 @@ namespace AliceInCradleHack.utils.combat
     }
 
     /// <summary>
-    /// Shared target filtering and selection for any mover, including non-enemy
-    /// attackables and regular movers without health.
+    /// Shared target filtering and selection backed by the global dynamic type registry.
     /// </summary>
     public static class TargetSelector
     {
@@ -35,7 +35,6 @@ namespace AliceInCradleHack.utils.combat
             var movers = pr.Mp.getVectorMover();
             if (movers == null) return null;
 
-            targetFilter = targetFilter ?? IsDefaultTarget;
             float maxDistanceSq = Math.Max(0f, scanRange) * Math.Max(0f, scanRange);
             M2Mover best = null;
             float bestDistanceSq = float.PositiveInfinity;
@@ -43,7 +42,7 @@ namespace AliceInCradleHack.utils.combat
 
             foreach (M2Mover mover in movers)
             {
-                if (!IsValidTarget(mover) || !targetFilter(mover)) continue;
+                if (!ShouldBeAttacked(mover) || targetFilter != null && !targetFilter(mover)) continue;
 
                 float dx = mover.x - pr.x;
                 float dy = mover.y - pr.y;
@@ -64,19 +63,61 @@ namespace AliceInCradleHack.utils.combat
             return best;
         }
 
-        public static bool IsValidTarget(M2Mover target)
+        public static bool ShouldBeAttacked(M2Mover target)
         {
-            if (target == null || target.destructed || ReferenceEquals(target, GameNelM2DBase.PlayerNoel))
-                return false;
-
-            // Custom attackables do not necessarily mirror their HP locally, so only
-            // native enemies use their local alive state as a hard requirement.
-            return !(target is NelEnemy enemy) || enemy.is_alive;
+            return ShouldBeTargeted(target, GlobalSettingsTarget.Combat, TargetSelectionScope.Combat);
         }
 
-        public static bool IsDefaultTarget(M2Mover target)
+        public static bool ShouldBeShown(M2Mover target)
         {
-            return target is NelEnemy || target is M2Attackable;
+            return ShouldBeTargeted(target, GlobalSettingsTarget.Visual, TargetSelectionScope.Visual);
+        }
+
+        /// <summary>
+        /// Structural validity for explicit targets. Automatic selection additionally
+        /// applies the global Combat and Visual filters.
+        /// </summary>
+        public static bool IsValidTarget(M2Mover target)
+        {
+            return target != null && !target.destructed &&
+                   !ReferenceEquals(target, GameNelM2DBase.PlayerNoel) && !IsDeadTarget(target);
+        }
+
+        public static bool IsDeadTarget(M2Mover target)
+        {
+            if (target is NelEnemy enemy) return !enemy.is_alive;
+            if (target is PR pr) return !pr.is_alive;
+            return false;
+        }
+
+        public static TargetType GetDisplayedType(M2Mover target,
+            TargetSelectionScope scope = TargetSelectionScope.Visual)
+        {
+            TargetSelectionValue selection = scope == TargetSelectionScope.Combat
+                ? GlobalSettingsTarget.Combat
+                : GlobalSettingsTarget.Visual;
+            if (!ShouldBeTargeted(target, selection, scope)) return null;
+
+            foreach (TargetType type in TargetTypeRegistry.GetTypes(scope))
+            {
+                if (type.Kind == TargetTypeKind.Category && selection.Contains(type.Id) && type.Matches(target))
+                    return type;
+            }
+            return null;
+        }
+
+        private static bool ShouldBeTargeted(M2Mover target, TargetSelectionValue selection,
+            TargetSelectionScope scope)
+        {
+            if (target == null || target.destructed || selection == null) return false;
+            if (IsDeadTarget(target) && !selection.Contains(TargetTypeRegistry.DeadId)) return false;
+
+            foreach (TargetType type in TargetTypeRegistry.GetTypes(scope))
+            {
+                if (type.Kind == TargetTypeKind.Category && selection.Contains(type.Id) && type.Matches(target))
+                    return true;
+            }
+            return false;
         }
 
         public static int GetHealthForPriority(M2Mover target)

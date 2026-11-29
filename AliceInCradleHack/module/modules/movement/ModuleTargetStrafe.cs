@@ -96,7 +96,7 @@ namespace AliceInCradleHack.module.modules.movement
             }
 
             M2Mover target = GetTarget(pr);
-            if (!TargetSelector.IsValidTarget(target))
+            if (!TargetSelector.ShouldBeAttacked(target))
             {
                 ResetTracking();
                 return;
@@ -150,7 +150,7 @@ namespace AliceInCradleHack.module.modules.movement
         private M2Mover GetTarget(PR pr)
         {
             M2Mover tracked = ModuleKillAura.TargetTracker.CurrentTarget;
-            if (TargetSelector.IsValidTarget(tracked)) return tracked;
+            if (TargetSelector.ShouldBeAttacked(tracked)) return tracked;
 
             return TargetSelector.SelectTarget(pr, FollowRange.Get(), TargetPriority.Distance);
         }

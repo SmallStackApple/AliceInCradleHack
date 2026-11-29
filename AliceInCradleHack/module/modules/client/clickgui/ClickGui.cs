@@ -1,7 +1,9 @@
 using AliceInCradleHack.config;
 using AliceInCradleHack.config.group;
+using AliceInCradleHack.features.global;
 using AliceInCradleHack.module.modules.client.island;
 using AliceInCradleHack.utils.animation;
+using AliceInCradleHack.utils.combat;
 using AliceInCradleHack.utils.client;
 using Newtonsoft.Json.Linq;
 using System;
@@ -57,7 +59,8 @@ namespace AliceInCradleHack.module.modules.client.clickgui
 
         private bool _closing;
         private Module _settingsModule;
-        private Module _drawerModule;
+        private Config _settingsConfig;
+        private Config _drawerConfig;
         private Module _hoveredModule;
         private string _selectedCategory;
         private float _categoryScroll;
@@ -76,10 +79,10 @@ namespace AliceInCradleHack.module.modules.client.clickgui
         private readonly Dictionary<string, string> _textBuffers = new();
         private readonly Dictionary<Type, string[]> _enumChoices = new();
         private readonly HashSet<string> _collapsedGroups = new();
+        private string _expandedMultiChoice;
 
         private Value _activeSlider;
         private Value<string> _bindCapture;
-        private Module _bindCaptureModule;
 
         // Standalone (non-attached) open/close animation.
         private readonly SpringAnimation _widthAnim = new(300f, 1.2f, 20f, 200f);
@@ -97,7 +100,7 @@ namespace AliceInCradleHack.module.modules.client.clickgui
         private bool _lockStateSaved;
 
         // Config persistence (throttled).
-        private readonly HashSet<Module> _dirtyModules = new();
+        private readonly HashSet<Config> _dirtyConfigs = new();
         private long _lastChangeMs;
 
         private GUIStyle _titleStyle;
@@ -136,7 +139,9 @@ namespace AliceInCradleHack.module.modules.client.clickgui
             IsOpen = false;
             _closing = true;
             _settingsModule = null;
-            _drawerModule = null;
+            _settingsConfig = null;
+            _drawerConfig = null;
+            _expandedMultiChoice = null;
             _settingsAnim.Reset(0f);
             _categoryScrollbarDragging = false;
             _listScrollbarDragging = false;
@@ -322,7 +327,7 @@ namespace AliceInCradleHack.module.modules.client.clickgui
             if (_settingsAnim.TargetValue <= 0f && _settingsAnim.CurrentValue <= 0.01f)
             {
                 _settingsAnim.Reset(0f);
-                _drawerModule = null;
+                _drawerConfig = null;
             }
             if (attached)
             {
@@ -384,12 +389,12 @@ namespace AliceInCradleHack.module.modules.client.clickgui
                         drawerWidth,
                         Mathf.Max(0f, panel.height - DrawerPadding * 2f));
                     var e = Event.current;
-                    _listInputBlocked = _drawerModule != null && drawerProgress > 0.01f &&
+                    _listInputBlocked = _drawerConfig != null && drawerProgress > 0.01f &&
                         e != null && drawerRect.Contains(e.mousePosition);
 
                     DrawModuleList(listRect, dt);
                     DrawFooter(panel.width, panel.height);
-                    if (_drawerModule != null && drawerProgress > 0.001f)
+                    if (_drawerConfig != null && drawerProgress > 0.001f)
                     {
                         DrawSettingsDrawer(drawerRect, dt, drawerProgress);
                     }
@@ -408,27 +413,46 @@ namespace AliceInCradleHack.module.modules.client.clickgui
         private void DrawHeader(float panelWidth)
         {
             var rect = new Rect(ListPadding + 2f, 0f, panelWidth - ListPadding * 2f - 4f, HeaderHeight);
+            var titleRect = new Rect(rect.x, rect.y, Mathf.Max(0f, rect.width - 118f), rect.height);
             var titleStyle = TitleStyle;
             if (_bindCapture != null)
             {
                 titleStyle.normal.textColor = AccentColor;
-                GUI.Label(rect, "Press a key to bind...  (Esc to cancel)", titleStyle);
+                GUI.Label(titleRect, "Press a key to bind...  (Esc to cancel)", titleStyle);
             }
             else
             {
                 titleStyle.normal.textColor = ImGuiRenderUtil.TextColor;
-                GUI.Label(rect, $"<color={WatermarkHudElement.ClientNameColorHex}><b>{Client.ClientName}</b></color> ClickGUI", titleStyle);
+                GUI.Label(titleRect, $"<color={WatermarkHudElement.ClientNameColorHex}><b>{Client.ClientName}</b></color> ClickGUI", titleStyle);
             }
+
+            var e = Event.current;
+            var settingsRect = new Rect(rect.xMax - 102f, rect.y + 7f, 58f, 24f);
+            bool settingsHovered = e != null && settingsRect.Contains(e.mousePosition);
+            ImGuiRenderUtil.DrawRoundedRect(settingsRect,
+                new Color(1f, 1f, 1f, settingsHovered ? 0.13f : 0.06f), 6);
             var hintStyle = HintStyle;
+            hintStyle.normal.textColor = settingsHovered ? AccentColor : ImGuiRenderUtil.SubTextColor;
+            hintStyle.alignment = TextAnchor.MiddleCenter;
+            GUI.Label(settingsRect, "Settings", hintStyle);
+            if (e != null && e.type == EventType.MouseDown && e.button == 0 && settingsHovered)
+            {
+                OpenGlobalSettings();
+                e.Use();
+            }
+
             hintStyle.normal.textColor = ImGuiRenderUtil.SubTextColor;
-            GUI.Label(rect, "RShift", hintStyle);
+            GUI.Label(new Rect(rect.xMax - 38f, rect.y, 38f, rect.height), "RShift", hintStyle);
+            hintStyle.alignment = TextAnchor.MiddleLeft;
         }
 
         private void DrawFooter(float panelWidth, float panelHeight)
         {
             string text = _settingsModule != null
                 ? $"{_settingsModule.Name} - {_settingsModule.Description}"
-                : _hoveredModule?.Description;
+                : _settingsConfig != null
+                    ? $"{_settingsConfig.Name} - {_settingsConfig.Description}"
+                    : _hoveredModule?.Description;
             if (string.IsNullOrEmpty(text)) return;
             var style = SubStyle;
             style.normal.textColor = ImGuiRenderUtil.SubTextColor;
@@ -583,13 +607,24 @@ namespace AliceInCradleHack.module.modules.client.clickgui
 
         private void OpenSettings(Module module)
         {
+            OpenSettings(module.Settings, module);
+        }
+
+        private void OpenGlobalSettings()
+        {
+            OpenSettings(GlobalManager.Instance.Settings, null);
+        }
+
+        private void OpenSettings(Config config, Module module)
+        {
             _settingsModule = module;
-            _drawerModule = module;
+            _settingsConfig = config;
+            _drawerConfig = config;
             _settingsScroll = 0f;
             _settingsScrollbarDragging = false;
             _activeSlider = null;
             _bindCapture = null;
-            _bindCaptureModule = null;
+            _expandedMultiChoice = null;
             if (_settingsAnim.CurrentValue <= 0.01f) _settingsAnim.Reset(0f);
             _settingsAnim.TargetValue = 1f;
         }
@@ -597,11 +632,12 @@ namespace AliceInCradleHack.module.modules.client.clickgui
         private void CloseSettings()
         {
             _settingsModule = null;
+            _settingsConfig = null;
+            _expandedMultiChoice = null;
             _settingsAnim.TargetValue = 0f;
             _settingsScrollbarDragging = false;
             _activeSlider = null;
             _bindCapture = null;
-            _bindCaptureModule = null;
         }
 
         #endregion
@@ -628,14 +664,15 @@ namespace AliceInCradleHack.module.modules.client.clickgui
 
         private void DrawSettingsColumn(Rect rect, float dt)
         {
-            var module = _drawerModule;
-            // Header: module name + close button.
+            var config = _drawerConfig;
+            if (config == null) return;
+            // Header: config name + close button.
             var titleStyle = RowStyle;
             titleStyle.normal.textColor = AccentColor;
             titleStyle.fontStyle = FontStyle.Bold;
             float titleWidth = Mathf.Max(0f, rect.width - 28f);
             GUI.Label(new Rect(rect.x + 4f, rect.y, titleWidth, SettingsRowHeight),
-                Ellipsis(module.Name, titleStyle, titleWidth), titleStyle);
+                Ellipsis(config.Name, titleStyle, titleWidth), titleStyle);
 
             var closeRect = new Rect(rect.xMax - 22f, rect.y + 3f, 18f, 18f);
             var e = Event.current;
@@ -657,15 +694,15 @@ namespace AliceInCradleHack.module.modules.client.clickgui
             float y = rect.y + SettingsRowHeight + 4f;
             var viewport = new Rect(rect.x, y, rect.width, Mathf.Max(0f, rect.height - SettingsRowHeight - 4f));
             float contentWidth = Mathf.Max(0f, viewport.width - ScrollbarReserve);
-            float contentHeight = MeasureSettingsHeight(module, contentWidth, 0);
+            float contentHeight = MeasureSettingsHeight(config, contentWidth, 0);
             HandleWheel(viewport, contentHeight, ref _settingsScroll);
 
             GUI.BeginGroup(viewport);
             GUI.BeginGroup(new Rect(0f, -_settingsScroll, contentWidth, Mathf.Max(viewport.height, contentHeight)));
             float cy = 0f;
-            foreach (var value in module.Settings.Children)
+            foreach (var value in config.Children)
             {
-                cy += DrawValue(value, module, 0f, cy, contentWidth, dt, 0);
+                cy += DrawValue(value, null, 0f, cy, contentWidth, dt, 0);
             }
             GUI.EndGroup();
             GUI.EndGroup();
@@ -716,11 +753,11 @@ namespace AliceInCradleHack.module.modules.client.clickgui
                 new Color(1f, 1f, 1f, dragging ? 0.42f : 0.22f), 2);
         }
 
-        private float MeasureSettingsHeight(Module module, float width, int indent)
+        private float MeasureSettingsHeight(Config config, float width, int indent)
         {
             // Heights are constant per row type, so measuring == drawing heights.
             float h = 0f;
-            foreach (var value in module.Settings.Children)
+            foreach (var value in config.Children)
                 h += MeasureValueHeight(value, width, indent);
             return h;
         }
@@ -735,8 +772,18 @@ namespace AliceInCradleHack.module.modules.client.clickgui
                 case ValueType.ModeGroup:
                     return MeasureGroupHeight(value, width, indent);
                 default:
-                    return ValueRowHeight(value) + RowSpacing;
+                    float height = ValueRowHeight(value) + RowSpacing;
+                    if (value.Type == ValueType.MultiChoice &&
+                        string.Equals(_expandedMultiChoice, value.GetPath(), StringComparison.Ordinal))
+                        height += MultiChoiceOptionsHeight(value);
+                    return height;
             }
+        }
+
+        private float MultiChoiceOptionsHeight(Value value)
+        {
+            int count = GetMultiChoices(value).Length;
+            return count == 0 ? 0f : 6f + count * 30f;
         }
 
         private static float ValueRowHeight(Value value)
@@ -746,6 +793,7 @@ namespace AliceInCradleHack.module.modules.client.clickgui
                 case ValueType.Text:
                 case ValueType.Color:
                 case ValueType.EnumChoice:
+                case ValueType.MultiChoice:
                     return SettingsControlRowHeight;
                 case ValueType.Int:
                 case ValueType.Float:
@@ -791,6 +839,8 @@ namespace AliceInCradleHack.module.modules.client.clickgui
                 case ValueType.EnumChoice:
                     DrawEnumChoiceRow(value, module, x, y, width, dt);
                     return ValueRowHeight(value) + RowSpacing;
+                case ValueType.MultiChoice:
+                    return DrawMultiChoiceRow(value, x, y, width, dt);
                 case ValueType.Group:
                 case ValueType.ToggleableGroup:
                 case ValueType.ModeGroup:
@@ -826,7 +876,7 @@ namespace AliceInCradleHack.module.modules.client.clickgui
             if (e != null && e.type == EventType.MouseDown && e.button == 0 && hovered)
             {
                 value.SetValueObject(!on);
-                MarkDirty(module);
+                MarkDirty(value);
                 e.Use();
             }
         }
@@ -876,13 +926,13 @@ namespace AliceInCradleHack.module.modules.client.clickgui
             {
                 _activeSlider = value;
                 ApplySlider(value, track, min, max, e.mousePosition.x);
-                MarkDirty(module);
+                MarkDirty(value);
                 e.Use();
             }
             else if (active && e.type == EventType.MouseDrag)
             {
                 ApplySlider(value, track, min, max, e.mousePosition.x);
-                MarkDirty(module);
+                MarkDirty(value);
                 e.Use();
             }
             else if (active && e.type == EventType.MouseUp)
@@ -938,7 +988,7 @@ namespace AliceInCradleHack.module.modules.client.clickgui
                 if (commitAlways)
                 {
                     value.SetValueObject(edited);
-                    MarkDirty(module);
+                    MarkDirty(value);
                 }
             }
         }
@@ -975,7 +1025,7 @@ namespace AliceInCradleHack.module.modules.client.clickgui
                 if (IsHexColor(edited))
                 {
                     value.SetValueObject(edited);
-                    MarkDirty(module);
+                    MarkDirty(value);
                 }
             }
         }
@@ -1018,10 +1068,117 @@ namespace AliceInCradleHack.module.modules.client.clickgui
                 {
                     int index = Array.IndexOf(choices, current);
                     value.SetByString(choices[(index + 1) % choices.Length]);
-                    MarkDirty(module);
+                    MarkDirty(value);
                 }
                 e.Use();
             }
+        }
+
+        private float DrawMultiChoiceRow(Value value, float x, float y, float width, float dt)
+        {
+            string path = value.GetPath();
+            bool expanded = string.Equals(_expandedMultiChoice, path, StringComparison.Ordinal);
+            var rect = new Rect(x, y, width, SettingsControlRowHeight);
+            DrawRowLabel(new Rect(rect.x, rect.y, rect.width, SettingsLabelHeight), value.Name);
+
+            string[] choices = GetMultiChoices(value);
+            var selected = GetSelectedChoices(value);
+            string summary = selected.Count == 0
+                ? "None"
+                : string.Join(", ", selected.Select(choice => GetMultiChoiceDisplayName(value, choice)));
+            var capsule = new Rect(rect.x + 2f, rect.y + SettingsLabelHeight + 4f,
+                Mathf.Max(0f, rect.width - 4f), rect.height - SettingsLabelHeight - 8f);
+            var e = Event.current;
+            bool hovered = e != null && capsule.Contains(e.mousePosition);
+            float hover = Anim(_hoverAnim, "s:" + path, hovered ? 1f : 0f, dt, 6f);
+            ImGuiRenderUtil.DrawRoundedRect(capsule, new Color(1f, 1f, 1f, 0.08f + hover * 0.08f), 6);
+            var style = SubStyle;
+            style.normal.textColor = expanded ? ImGuiRenderUtil.TextColor : AccentColor;
+            style.alignment = TextAnchor.MiddleCenter;
+            GUI.Label(capsule, Ellipsis(summary + (expanded ? "  ^" : "  v"), style,
+                Mathf.Max(0f, capsule.width - 8f)), style);
+            style.alignment = TextAnchor.MiddleLeft;
+
+            float optionsHeight = expanded ? MultiChoiceOptionsHeight(value) : 0f;
+            var allRect = new Rect(x, y, width, rect.height + optionsHeight);
+            if (e != null && e.type == EventType.MouseDown && e.button == 0)
+            {
+                if (hovered)
+                {
+                    _expandedMultiChoice = expanded ? null : path;
+                    e.Use();
+                }
+                else if (expanded && !allRect.Contains(e.mousePosition))
+                {
+                    _expandedMultiChoice = null;
+                }
+            }
+
+            if (!expanded) return SettingsControlRowHeight + RowSpacing;
+
+            float optionY = y + rect.height + 2f;
+            foreach (string choice in choices)
+            {
+                bool selectedChoice = selected.Contains(choice);
+                var optionRect = new Rect(x + 6f, optionY, Mathf.Max(0f, width - 12f), 26f);
+                bool optionHovered = e != null && optionRect.Contains(e.mousePosition);
+                float optionHover = Anim(_hoverAnim, "mc:" + path + ":" + choice, optionHovered ? 1f : 0f, dt, 8f);
+                ImGuiRenderUtil.DrawRoundedRect(optionRect,
+                    new Color(1f, 1f, 1f, 0.035f + optionHover * 0.07f), 5);
+
+                var toggleRect = new Rect(optionRect.x + 5f, optionRect.y + 5f, 30f, 16f);
+                float toggle = Anim(_toggleAnim, "mc:" + path + ":" + choice, selectedChoice ? 1f : 0f, dt, 10f);
+                ImGuiRenderUtil.DrawToggle(toggleRect, toggle, AccentColor);
+                style.normal.textColor = selectedChoice ? ImGuiRenderUtil.TextColor : ImGuiRenderUtil.SubTextColor;
+                GUI.Label(new Rect(optionRect.x + 42f, optionRect.y, optionRect.width - 47f, optionRect.height),
+                    Ellipsis(GetMultiChoiceDisplayName(value, choice), style, optionRect.width - 47f), style);
+
+                if (e != null && e.type == EventType.MouseDown && e.button == 0 && optionHovered)
+                {
+                    ToggleMultiChoice(value, choice, selected);
+                    MarkDirty(value);
+                    e.Use();
+                }
+                optionY += 30f;
+            }
+
+            return SettingsControlRowHeight + RowSpacing + optionsHeight;
+        }
+
+        private string[] GetMultiChoices(Value value)
+        {
+            if (value is TargetSelectionValue targets) return targets.Choices.ToArray();
+            return GetEnumChoices(value);
+        }
+
+        private static HashSet<string> GetSelectedChoices(Value value)
+        {
+            var selected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                if (value.ToJToken()?["value"] is JArray array)
+                    foreach (var item in array) selected.Add(item.ToString());
+            }
+            catch { }
+            return selected;
+        }
+
+        private static string GetMultiChoiceDisplayName(Value value, string choice)
+        {
+            return value is TargetSelectionValue targets ? targets.GetChoiceDisplayName(choice) : choice;
+        }
+
+        private static void ToggleMultiChoice(Value value, string choice, HashSet<string> selected)
+        {
+            if (value is TargetSelectionValue targets)
+            {
+                targets.Toggle(choice);
+                return;
+            }
+
+            var updated = new HashSet<string>(selected, StringComparer.OrdinalIgnoreCase);
+            if (!updated.Add(choice)) updated.Remove(choice);
+            value.SetByString(string.Join(",", updated));
         }
 
         private string[] GetEnumChoices(Value value)
@@ -1074,12 +1231,11 @@ namespace AliceInCradleHack.module.modules.client.clickgui
                 if (e.button == 0)
                 {
                     _bindCapture = capturing ? null : value;
-                    _bindCaptureModule = capturing ? null : module;
                 }
                 else if (e.button == 1)
                 {
                     value.Set("");
-                    MarkDirty(module);
+                    MarkDirty(value);
                     _bindCapture = null;
                 }
                 e.Use();
@@ -1145,7 +1301,7 @@ namespace AliceInCradleHack.module.modules.client.clickgui
                     if (e != null && e.type == EventType.MouseDown && e.button == 0 && capsule.Contains(e.mousePosition))
                     {
                         CycleMode(value);
-                        MarkDirty(module);
+                        MarkDirty(value);
                         e.Use();
                     }
                 }
@@ -1162,7 +1318,7 @@ namespace AliceInCradleHack.module.modules.client.clickgui
                 if (value is ToggleableValueGroup tg && e.mousePosition.x >= header.xMax - 44f)
                 {
                     tg.Enabled = !tg.Enabled;
-                    MarkDirty(module);
+                    MarkDirty(value);
                 }
                 else if (value.Type != ValueType.ModeGroup || e.mousePosition.x < header.xMax - 100f)
                 {
@@ -1237,14 +1393,12 @@ namespace AliceInCradleHack.module.modules.client.clickgui
             if (e.keyCode == KeyCode.Escape)
             {
                 _bindCapture = null;
-                _bindCaptureModule = null;
             }
             else if (e.keyCode != KeyCode.None)
             {
                 _bindCapture.Set(e.keyCode.ToString());
-                if (_bindCaptureModule != null) MarkDirty(_bindCaptureModule);
+                MarkDirty(_bindCapture);
                 _bindCapture = null;
-                _bindCaptureModule = null;
             }
             e.Use();
         }
@@ -1303,27 +1457,29 @@ namespace AliceInCradleHack.module.modules.client.clickgui
                 ? color
                 : new Color(0.49f, 0.91f, 0.53f);
 
-        private void MarkDirty(Module module)
+        private void MarkDirty(Value value)
         {
-            _dirtyModules.Add(module);
+            Value current = value;
+            while (current?.Parent != null) current = current.Parent;
+            if (current is Config config) _dirtyConfigs.Add(config);
             _lastChangeMs = _clock.ElapsedMilliseconds;
         }
 
         private void FlushDirtyThrottled()
         {
-            if (_dirtyModules.Count == 0 || _activeSlider != null) return;
+            if (_dirtyConfigs.Count == 0 || _activeSlider != null) return;
             if (_clock.ElapsedMilliseconds - _lastChangeMs < 600) return;
             FlushDirty();
         }
 
         private void FlushDirty()
         {
-            foreach (var module in _dirtyModules)
+            foreach (var config in _dirtyConfigs)
             {
-                try { ModuleManager.Instance.StoreModuleConfig(module); }
-                catch (Exception ex) { Log.Error($"Failed to store config of '{module.Name}'", ex); }
+                try { ConfigSystem.Store(config); }
+                catch (Exception ex) { Log.Error($"Failed to store config of '{config.Name}'", ex); }
             }
-            _dirtyModules.Clear();
+            _dirtyConfigs.Clear();
         }
 
         #endregion

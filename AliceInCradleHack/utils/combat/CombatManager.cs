@@ -41,7 +41,6 @@ namespace AliceInCradleHack.utils.combat
 
         public static void ReportTarget(M2Mover target)
         {
-            if (ReferenceEquals(target, GameNelM2DBase.PlayerNoel)) return;
             if (ReferenceEquals(CurrentTarget, target)) return;
 
             CurrentTarget = target;
@@ -65,7 +64,7 @@ namespace AliceInCradleHack.utils.combat
         private static void OnPostDamage(object sender, HpDamage.PostDamageEventArgs eventArgs)
         {
             if (!ReferenceEquals(eventArgs.AttackInfo?.AttackFrom, GameNelM2DBase.PlayerNoel)) return;
-            if (sender is M2Mover target) ReportTarget(target);
+            if (sender is M2Mover target && TargetSelector.ShouldBeAttacked(target)) ReportTarget(target);
         }
     }
 }
