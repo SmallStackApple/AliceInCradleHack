@@ -47,7 +47,7 @@ dotnet new aic-plugin -n MyPlugin --SdkVersion 0.1.1
 使用本地 SDK 包还原：
 
 ```powershell
-dotnet restore --source ../AliceInCradleHack/artifacts/sdk --source https://api.nuget.org/v3/index.json
+dotnet restore --source https://api.nuget.org/v3/index.json --source ../AliceInCradleHack/artifacts/sdk
 dotnet build -c Release --no-restore
 ```
 

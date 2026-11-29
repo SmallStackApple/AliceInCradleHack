@@ -44,7 +44,7 @@ jobs:
         $projectDir = Join-Path $env:RUNNER_TEMP 'AliceInCradleHack.TemplateSmoke'
         dotnet new aic-plugin -n TemplateSmoke -o $projectDir
         $project = Join-Path $projectDir 'TemplateSmoke.csproj'
-        dotnet restore $project --source "$PWD/artifacts/sdk" --source https://api.nuget.org/v3/index.json
+        dotnet restore $project --source https://api.nuget.org/v3/index.json --source "$PWD/artifacts/sdk"
         if ($LASTEXITCODE -ne 0) { throw 'Template restore failed.' }
         dotnet build $project -c Release -t:PackageReadyToInject --no-restore -p:AliceInCradleHackClientDir="$PWD/build"
         if ($LASTEXITCODE -ne 0) { throw 'Template build failed.' }
