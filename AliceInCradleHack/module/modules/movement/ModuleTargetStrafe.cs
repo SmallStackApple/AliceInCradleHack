@@ -24,6 +24,7 @@ namespace AliceInCradleHack.module.modules.movement
         public readonly RangedValue<float> FollowRange = new(6f, 0.5f, 16f, "", "Maximum target distance at which strafing starts.");
         public readonly RangedValue<float> VerticalRange = new(2f, 0f, 8f, "", "Maximum vertical difference from the target.");
         public readonly Value<bool> ControlDirection = new(true, "Left/right input selects the initial strafe direction.");
+        public readonly Value<bool> RequireSpeed = new(true, "Only strafe while Speed is enabled.");
         public readonly Value<bool> RequireKillAura = new(false, "Only strafe while KillAura is enabled.");
         public readonly Value<bool> EdgeCheck = new(true, "Reject movement toward unsafe edges.");
 
@@ -35,6 +36,7 @@ namespace AliceInCradleHack.module.modules.movement
         private readonly Harmony _harmony = new("aliceincradlehack.modules.movement.targetstrafe");
 
         private static readonly MethodInfo RefineMoveKeyMethod = AccessTools.Method(typeof(M2MoverPr), "refineMoveKey", new[] { typeof(bool) });
+        private static readonly MethodInfo PhysRunPhysicsMethod = AccessTools.Method(typeof(M2Phys), "runPhysics");
         private static readonly MethodInfo CalcWalkSpeedMethod = AccessTools.Method(typeof(PR), "calcWalkSpeed", new[] { typeof(int) });
         private static readonly AccessTools.FieldRef<M2Mover, M2Phys> PhyAccessor = AccessTools.FieldRefAccess<M2Mover, M2Phys>("Phy");
 
@@ -44,6 +46,14 @@ namespace AliceInCradleHack.module.modules.movement
         private bool _strafing;
         private int _direction = 1;
         private int _lastInputDirection;
+        private float _pendingVelocity;
+        private bool _hasPendingVelocity;
+
+        /// <summary>
+        /// Whether TargetStrafe currently owns the player's horizontal direction.
+        /// Speed uses this to apply its multiplier without overriding the orbit direction.
+        /// </summary>
+        public static bool IsStrafing => _instance?._strafing == true;
 
         public override void Enable()
         {
@@ -57,6 +67,16 @@ namespace AliceInCradleHack.module.modules.movement
 
             _harmony.Patch(RefineMoveKeyMethod,
                 postfix: new HarmonyMethod(typeof(ModuleTargetStrafe), nameof(RefineMoveKeyPostfix)));
+
+            if (PhysRunPhysicsMethod != null)
+            {
+                _harmony.Patch(PhysRunPhysicsMethod,
+                    prefix: new HarmonyMethod(typeof(ModuleTargetStrafe), nameof(PhysRunPhysicsPrefix)));
+            }
+            else
+            {
+                Log.Error("TargetStrafe patch target m2d.M2Phys.runPhysics was not found.");
+            }
         }
 
         public override void Disable()
@@ -81,11 +101,47 @@ namespace AliceInCradleHack.module.modules.movement
             }
         }
 
+        [HarmonyPriority(Priority.High)]
+        private static void PhysRunPhysicsPrefix(M2Phys __instance)
+        {
+            ModuleTargetStrafe module = _instance;
+            if (module == null || __instance?.Mv is not PR pr || !ReferenceEquals(pr, GameNelM2DBase.PlayerNoel)) return;
+
+            // Native running-jump setup can restore input-directed runSpeed after refineMoveKey.
+            // Reapply the already validated plan before Speed's normal-priority multiplier runs.
+            module.ApplyPendingVelocity(__instance, pr);
+        }
+
+        private void ApplyPendingVelocity(M2Phys phys, PR pr)
+        {
+            if (!_hasPendingVelocity) return;
+
+            _hasPendingVelocity = false;
+            if ((RequireSpeed.Get() && !ModuleSpeed.IsRunning) || !pr.is_alive || !pr.isNormalState() || pr.isMoveScriptActive(false)) return;
+            phys.walk_xspeed = _pendingVelocity;
+        }
+
         private void Process(M2MoverPr mover)
         {
             if (mover is not PR pr || !ReferenceEquals(pr, GameNelM2DBase.PlayerNoel)) return;
-            if (!pr.is_alive || pr.isMoveScriptActive(false) || !pr.isNormalState()) return;
-            if (RequireKillAura.Get() && ModuleKillAura.Instance == null) return;
+            if (!pr.is_alive || pr.isMoveScriptActive(false) || !pr.isNormalState())
+            {
+                ResetTracking();
+                return;
+            }
+
+            _hasPendingVelocity = false;
+            if (RequireSpeed.Get() && !ModuleSpeed.IsRunning)
+            {
+                ResetTracking();
+                return;
+            }
+
+            if (RequireKillAura.Get() && ModuleKillAura.Instance == null)
+            {
+                ResetTracking();
+                return;
+            }
 
             bool left = pr.isLO(0, false);
             bool right = pr.isRO(0, false);
@@ -144,6 +200,8 @@ namespace AliceInCradleHack.module.modules.movement
             }
 
             _strafing = true;
+            _pendingVelocity = velocity;
+            _hasPendingVelocity = true;
             PhyAccessor(pr).walk_xspeed = velocity;
         }
 
@@ -200,6 +258,8 @@ namespace AliceInCradleHack.module.modules.movement
             _trackedTarget = null;
             _strafing = false;
             _lastInputDirection = 0;
+            _pendingVelocity = 0f;
+            _hasPendingVelocity = false;
         }
 
         private bool ValidatePoint(PR pr, float nextX)

@@ -72,11 +72,12 @@ distributed with the build output.
 
 ## 2. Design References and Derived Code
 
-### LiquidBounce (config system)
+### LiquidBounce (config system and movement modules)
 
 The configuration system under [`AliceInCradleHack/config`](AliceInCradleHack/config)
 — including the `ConfigSystem` registry and the `Value` mechanism (typed values, change
-interception/notification, immutable/hidden flags, JSON serialization) — is adapted from
+interception/notification, immutable/hidden flags, JSON serialization) — and the designs of
+the Speed and NoPush movement modules are adapted from
 **LiquidBounce** (https://github.com/CCBlueX/LiquidBounce).
 
 - License: GNU General Public License v3.0

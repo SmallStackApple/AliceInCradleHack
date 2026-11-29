@@ -64,6 +64,8 @@ namespace AliceInCradleHack.module
                 new ModuleTargetHud(),
                 new ModuleInfiniteJump(),
                 new ModuleTargetStrafe(),
+                new ModuleSpeed(),
+                new ModuleNoPush(),
                 new ModuleWebUi(),
                 new ModuleGui(),
                 new ModuleDynamicIsland(),

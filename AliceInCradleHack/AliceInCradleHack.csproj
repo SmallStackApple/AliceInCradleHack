@@ -675,6 +675,8 @@
     <Compile Include="module\modules\combat\ModuleRapidAttack.cs" />
     <Compile Include="module\modules\movement\ModuleInfiniteJump.cs" />
     <Compile Include="module\modules\movement\ModuleTargetStrafe.cs" />
+    <Compile Include="module\modules\movement\ModuleSpeed.cs" />
+    <Compile Include="module\modules\movement\ModuleNoPush.cs" />
     <Compile Include="module\modules\misc\ModuleDiscordRPC.cs" />
     <Compile Include="module\modules\misc\ModuleKillSound.cs" />
     <Compile Include="module\modules\misc\ModuleHitSound.cs" />
