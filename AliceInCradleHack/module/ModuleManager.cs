@@ -8,7 +8,6 @@ using AliceInCradleHack.module.modules.misc;
 using AliceInCradleHack.module.modules.movement;
 using AliceInCradleHack.module.modules.visual;
 using AliceInCradleHack.module.modules.visual.hypixel;
-using AliceInCradleHack.module.modules.visual.targethud;
 using AliceInCradleHack.utils.client;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -46,6 +45,7 @@ namespace AliceInCradleHack.module
 
             var builtInModules = new List<Module>
             {
+                new ModuleHud(),
                 new ModuleMosaicRemove(),
                 new ModuleHypixel(),
                 new ModuleDiscordRPC(),
@@ -61,15 +61,14 @@ namespace AliceInCradleHack.module
                 new ModuleTpAura(),
                 new ModuleRapidAttack(),
                 new ModuleKillAura(),
-                new ModuleTargetHud(),
                 new ModuleInfiniteJump(),
                 new ModuleTargetStrafe(),
                 new ModuleSpeed(),
                 new ModuleNoPush(),
                 new ModuleWebUi(),
-                new ModuleGui(),
                 new ModuleDynamicIsland(),
                 new ModuleClickGui(),
+                new ModuleHudDesigner(),
                 // Add other module instances here
             };
 

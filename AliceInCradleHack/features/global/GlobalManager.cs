@@ -22,6 +22,7 @@ namespace AliceInCradleHack.features.global
             if (_initialized) return;
             ConfigSystem.Root(Settings);
             GlobalSettingsTarget.Initialize(Settings);
+            GlobalSettingsAppearance.Initialize(Settings);
             _initialized = true;
         }
 

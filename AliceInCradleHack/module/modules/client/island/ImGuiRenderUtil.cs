@@ -1,3 +1,4 @@
+using AliceInCradleHack.module.modules.client.glass;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -7,11 +8,30 @@ namespace AliceInCradleHack.module.modules.client.island
     {
         public static float BackgroundOpacity { get; set; } = 0.16f;
 
-        public static Color BackgroundColor { get; set; } = Color.black;
+        private static Color _backgroundColor = Color.black;
+        private static Color _textColor = Color.white;
+        private static Color _subTextColor = new Color(0.75f, 0.75f, 0.75f);
+        private static float _islandHover;
+        private static float _islandPress;
+        private static float _lastIslandFrame;
 
-        public static Color TextColor { get; set; } = Color.white;
+        public static Color BackgroundColor
+        {
+            get => GuiAppearance.IsLight ? new Color(0.992f, 0.992f, 0.992f) : _backgroundColor;
+            set => _backgroundColor = value;
+        }
 
-        public static Color SubTextColor { get; set; } = new Color(0.75f, 0.75f, 0.75f);
+        public static Color TextColor
+        {
+            get => GuiAppearance.IsLight ? new Color(0.10f, 0.11f, 0.13f) : _textColor;
+            set => _textColor = value;
+        }
+
+        public static Color SubTextColor
+        {
+            get => GuiAppearance.IsLight ? new Color(0.34f, 0.36f, 0.40f) : _subTextColor;
+            set => _subTextColor = value;
+        }
 
         public static float FontSize { get; set; } = 14f;
 
@@ -24,6 +44,27 @@ namespace AliceInCradleHack.module.modules.client.island
         private static readonly Dictionary<int, GUIStyle> _backgroundStyles = new();
         private static GUIStyle _labelStyle;
         private static GUIStyle _subLabelStyle;
+
+        /// <summary>Screen-space clip used by immediate glass draws inside IMGUI groups.</summary>
+        public static Rect? GlassClip { get; private set; }
+
+        public static Rect? PushGlassClip(Rect viewport)
+        {
+            var previous = GlassClip;
+            var current = GUIUtility.GUIToScreenRect(viewport);
+            if (previous.HasValue)
+            {
+                float left = Mathf.Max(previous.Value.xMin, current.xMin);
+                float top = Mathf.Max(previous.Value.yMin, current.yMin);
+                float right = Mathf.Min(previous.Value.xMax, current.xMax);
+                float bottom = Mathf.Min(previous.Value.yMax, current.yMax);
+                current = new Rect(left, top, Mathf.Max(0f, right - left), Mathf.Max(0f, bottom - top));
+            }
+            GlassClip = current;
+            return previous;
+        }
+
+        public static void PopGlassClip(Rect? previous) => GlassClip = previous;
 
         private static GUIStyle BackgroundStyle(int radius)
         {
@@ -82,10 +123,33 @@ namespace AliceInCradleHack.module.modules.client.island
 
         public static void DrawBackground(Rect rect)
         {
+            int radius = Mathf.Max(1, Mathf.RoundToInt(rect.height / 2f));
+            if (GuiAppearance.UseLiquidGlass)
+            {
+                var e = Event.current;
+                bool hovered = e != null && rect.Contains(e.mousePosition);
+                bool pressed = hovered && UnityEngine.Input.GetMouseButton(0);
+                float now = Time.realtimeSinceStartup;
+                float dt = _lastIslandFrame <= 0f ? 0.016f : Mathf.Clamp(now - _lastIslandFrame, 0f, 0.05f);
+                _lastIslandFrame = now;
+                _islandHover = Mathf.MoveTowards(_islandHover, hovered ? 1f : 0f, dt * 8f);
+                _islandPress = Mathf.MoveTowards(_islandPress, pressed ? 1f : 0f,
+                    dt * (pressed ? 10f : 3f));
+                var interaction = LiquidGlassInteraction.Basic(_islandHover);
+                interaction.Press = _islandPress;
+                interaction.GlowCenter = hovered && e != null
+                    ? e.mousePosition - rect.position
+                    : rect.center;
+                LiquidGlassRenderer.DrawShadow(rect, radius, GuiAppearance.IsLight ? 0.12f : 0.2f);
+                var style = LiquidGlassRenderer.StyleForRole(GlassSurfaceRole.Island,
+                    BackgroundColor, null, interaction);
+                if (LiquidGlassRenderer.Draw(rect, radius, style, interaction,
+                    Mathf.Clamp01(0.5f + BackgroundOpacity * 2f))) return;
+            }
+
             var previous = GUI.color;
             var color = BackgroundColor;
             GUI.color = new Color(color.r, color.g, color.b, color.a * Mathf.Clamp01(BackgroundOpacity));
-            int radius = Mathf.Max(1, Mathf.RoundToInt(rect.height / 2f));
             GUI.Box(rect, GUIContent.none, BackgroundStyle(radius));
             GUI.color = previous;
         }
@@ -103,17 +167,114 @@ namespace AliceInCradleHack.module.modules.client.island
         }
 
         /// <summary>
+        /// Draws a control surface using the selected appearance. The Classic branch is kept
+        /// intact and is also the fallback when the optional glass shader cannot be loaded.
+        /// </summary>
+        public static void DrawSurface(Rect rect, Color classicColor, int radius,
+            GlassSurfaceRole role, LiquidGlassInteraction interaction = default,
+            Color? accent = null, Rect? clipRect = null)
+        {
+            if (GuiAppearance.UseLiquidGlass)
+            {
+                if (role == GlassSurfaceRole.Panel || role == GlassSurfaceRole.Drawer ||
+                    role == GlassSurfaceRole.HintBar)
+                    LiquidGlassRenderer.DrawShadow(rect, radius,
+                        GuiAppearance.IsLight
+                            ? role == GlassSurfaceRole.Panel ? 0.035f : 0.03f
+                            : role == GlassSurfaceRole.Panel ? 0.05f : 0.04f);
+                var style = LiquidGlassRenderer.StyleForRole(role, BackgroundColor,
+                    accent, interaction);
+                if (LiquidGlassRenderer.Draw(rect, radius, style, interaction,
+                    clipRect: clipRect ?? GlassClip, layerOpacity: LiquidGlassRenderer.LayerOpacity(role))) return;
+            }
+            if (GuiAppearance.IsLight && role != GlassSurfaceRole.Panel &&
+                role != GlassSurfaceRole.Drawer && role != GlassSurfaceRole.HintBar &&
+                role != GlassSurfaceRole.Swatch && role != GlassSurfaceRole.SliderFill &&
+                role != GlassSurfaceRole.SliderKnob && classicColor.r > 0.8f &&
+                classicColor.g > 0.8f && classicColor.b > 0.8f)
+            {
+                classicColor = new Color(0.08f, 0.10f, 0.13f, classicColor.a * 0.72f);
+            }
+            DrawRoundedRect(rect, classicColor, radius);
+        }
+
+        /// <summary>
         /// Draws an animated capsule switch. <paramref name="amount"/> is 0 for off and 1 for on.
         /// </summary>
-        public static void DrawToggle(Rect capsule, float amount, Color accent)
+        public static void DrawToggle(Rect capsule, float amount, Color accent) =>
+            DrawToggle(capsule, amount, accent, LiquidGlassInteraction.Basic(enabled: amount > 0.5f));
+
+        /// <summary>
+        /// FlClash/M3 geometry: a 52x32 track and a 24px thumb at the default size.
+        /// Pressing widens and lifts the thumb while the optical lens remains clipped to the track.
+        /// </summary>
+        public static void DrawToggle(Rect capsule, float amount, Color accent,
+            LiquidGlassInteraction interaction)
         {
-            amount = Mathf.Clamp01(amount);
-            DrawRoundedRect(capsule, Color.Lerp(new Color(1f, 1f, 1f, 0.15f),
-                new Color(accent.r, accent.g, accent.b, 0.9f), amount));
-            float knobSize = Mathf.Max(1f, capsule.height - 4f);
-            float knobX = Mathf.Lerp(capsule.x + 2f, capsule.xMax - knobSize - 2f, amount);
-            DrawRoundedRect(new Rect(knobX, capsule.y + 2f, knobSize, knobSize), Color.white);
+            amount = Mathf.Clamp(amount, -0.06f, 1.06f);
+            float opticalAmount = Mathf.Clamp01(amount);
+            interaction.Enabled = opticalAmount > 0.5f;
+            float margin = Mathf.Max(2f, capsule.height * 0.125f);
+            float knobSize = Mathf.Max(1f, capsule.height - margin * 2f);
+            float press = Mathf.Clamp01(interaction.Press);
+            float knobWidth = knobSize + press * Mathf.Min(7f, capsule.width * 0.14f);
+            float knobHeight = knobSize + press * 2f;
+            float left = capsule.x + margin;
+            float right = capsule.xMax - margin - knobWidth;
+            float knobX = Mathf.Lerp(left, right, amount);
+            var knobRect = new Rect(knobX,
+                capsule.center.y - knobHeight * 0.5f - press, knobWidth, knobHeight);
+
+            if (GuiAppearance.UseLiquidGlass)
+            {
+                // Keep a quiet track visible even in fully-transparent glass mode; the
+                // configured fill/blur/haze controls still govern its material.
+                var offTint = GuiAppearance.IsLight
+                    ? new Color(0.30f, 0.35f, 0.42f)
+                    : new Color(0.62f, 0.70f, 0.80f);
+                var trackColor = Color.Lerp(offTint, accent, opticalAmount);
+                float trackFill = Mathf.Max(0.14f, GuiAppearance.FillOpacity);
+                var trackStyle = LiquidGlassStyle.Pill.WithTint(Alpha(trackColor, trackFill))
+                    .WithOptics(bevel: 8f, saturation: 1.02f)
+                    .WithAppearance(trackColor, trackFill, GuiAppearance.Blur,
+                        GuiAppearance.Haze, GuiAppearance.Refraction, GuiAppearance.Rim)
+                    .Themed(GuiAppearance.IsLight);
+                if (LiquidGlassRenderer.Draw(capsule, Mathf.RoundToInt(capsule.height * 0.5f),
+                    trackStyle, interaction, clipRect: GlassClip))
+                {
+                    // A soft tinted thumb with a fine top glint reads as glass without
+                    // becoming a chalk-white pill. Press widens and lifts the lens.
+                    var thumbColor = Color.Lerp(
+                        GuiAppearance.IsLight ? new Color(0.94f, 0.96f, 0.99f) : new Color(0.18f, 0.21f, 0.25f),
+                        Color.Lerp(accent, Color.white, 0.18f), opticalAmount);
+                    thumbColor.a = 0.88f * GUI.color.a;
+                    DrawRoundedRect(knobRect, thumbColor);
+                    float glintAlpha = (0.12f + press * 0.12f) * GUI.color.a;
+                    var glint = new Color(1f, 1f, 1f, glintAlpha);
+                    var glintRect = new Rect(knobRect.x + knobRect.width * 0.28f,
+                        knobRect.y + knobRect.height * 0.20f, knobRect.width * 0.44f,
+                        Mathf.Max(1f, knobRect.height * 0.08f));
+                    DrawRoundedRect(glintRect, glint, 2);
+                    if (press > 0.015f || interaction.Dragging)
+                    {
+                        var knobStyle = LiquidGlassStyle.Lens.Scale(0.38f + press * 0.28f)
+                            .WithAppearance(Color.clear, 0f, 0f, 0f, 0f, GuiAppearance.Rim)
+                            .Themed(GuiAppearance.IsLight);
+                        LiquidGlassRenderer.Draw(knobRect, Mathf.RoundToInt(knobHeight * 0.5f),
+                            knobStyle, interaction, clipRect: GlassClip);
+                    }
+                    return;
+                }
+            }
+
+            DrawRoundedRect(capsule, Color.Lerp(
+                GuiAppearance.IsLight ? new Color(0f, 0f, 0f, 0.14f) : new Color(1f, 1f, 1f, 0.15f),
+                new Color(accent.r, accent.g, accent.b, 0.9f), opticalAmount));
+            DrawRoundedRect(knobRect, GuiAppearance.IsLight ? Color.white : new Color(0.96f, 0.98f, 1f));
         }
+
+        private static Color Alpha(Color color, float alpha) =>
+            new(color.r, color.g, color.b, Mathf.Clamp01(alpha));
 
         /// <summary>
         /// Returns a cached GUIStyle whose normal background is a rounded rect texture

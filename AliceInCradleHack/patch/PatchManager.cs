@@ -32,6 +32,7 @@ namespace AliceInCradleHack.patch
                 new PatchM2dM2Attackable(),
                 new PatchXxIN(),
                 new PatchNelSceneGame(),
+                new PatchUrpGrabPass(),
                 // Add other patch instances here
             };
             foreach (var patch in builtInPatches)

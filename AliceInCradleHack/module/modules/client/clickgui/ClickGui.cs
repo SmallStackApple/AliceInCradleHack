@@ -1,6 +1,9 @@
 using AliceInCradleHack.config;
 using AliceInCradleHack.config.group;
 using AliceInCradleHack.features.global;
+using AliceInCradleHack.hud;
+using AliceInCradleHack.hud.components;
+using AliceInCradleHack.module.modules.client.glass;
 using AliceInCradleHack.module.modules.client.island;
 using AliceInCradleHack.utils.animation;
 using AliceInCradleHack.utils.combat;
@@ -22,32 +25,34 @@ namespace AliceInCradleHack.module.modules.client.clickgui
     /// <see cref="ClickGuiBehaviour"/> (which receives all OnGUI event types); when attached,
     /// <see cref="DynamicIsland"/> animates the panel rect itself.
     /// </summary>
-    public class ClickGui
+    public partial class ClickGui
     {
         public static readonly ClickGui Instance = new();
 
         private const string CursorFlagKey = "AliceInCradleHack.ClickGui";
 
-        private const float HeaderHeight = 38f;
-        private const float FooterHeight = 24f;
-        private const float RowHeight = 34f;
-        private const float RowSpacing = 8f;
-        private const float ListPadding = 12f;
-        private const float SettingsRowHeight = 32f;
-        private const float SettingsControlRowHeight = 56f;
-        private const float SettingsLabelHeight = 20f;
-        private const float GroupHeaderHeight = 26f;
-        private const float DrawerPadding = 10f;
-        private const float ScrollbarReserve = 9f;
+        private const float HeaderHeight = 54f;
+        private const float FooterHeight = 32f;
+        private const float RowHeight = 44f;
+        private const float RowSpacing = 10f;
+        private const float ListPadding = 18f;
+        private const float SettingsRowHeight = 40f;
+        private const float SettingsControlRowHeight = 64f;
+        private const float SettingsLabelHeight = 22f;
+        private const float GroupHeaderHeight = 32f;
+        private const float DrawerPadding = 14f;
+        private const float ScrollbarReserve = 12f;
+        private const float ColumnSpacing = 16f;
+        private const float ModuleColumnSpacing = 10f;
 
         private static readonly string[] CategoryOrder = { "Client", "Combat", "Movement", "Player", "Visual", "Misc" };
 
         // Settings pushed by ModuleClickGui / ModuleDynamicIsland (percentages of the screen).
         public bool AttachToIsland { get; set; } = true;
         public float OffsetYPercent { get; set; } = 6f;
-        public float ListWidthPercent { get; set; } = 42f;
-        public float SettingsWidthPercent { get; set; } = 32f;
-        public float MaxHeightPercent { get; set; } = 60f;
+        public float ListWidthPercent { get; set; } = 56f;
+        public float SettingsWidthPercent { get; set; } = 36f;
+        public float MaxHeightPercent { get; set; } = 68f;
 
         public bool IsOpen { get; private set; }
 
@@ -75,7 +80,7 @@ namespace AliceInCradleHack.module.modules.client.clickgui
         private bool _listInputBlocked;
 
         private readonly Dictionary<string, float> _hoverAnim = new();
-        private readonly Dictionary<string, float> _toggleAnim = new();
+        private readonly Dictionary<string, float> _pressAnim = new();
         private readonly Dictionary<string, string> _textBuffers = new();
         private readonly Dictionary<Type, string[]> _enumChoices = new();
         private readonly HashSet<string> _collapsedGroups = new();
@@ -83,6 +88,10 @@ namespace AliceInCradleHack.module.modules.client.clickgui
 
         private Value _activeSlider;
         private Value<string> _bindCapture;
+
+        // Standalone window dragging via the title bar (no HUD designer needed).
+        private bool _windowDragging;
+        private Vector2 _windowGrabOffset; // panel center minus pointer position
 
         // Standalone (non-attached) open/close animation.
         private readonly SpringAnimation _widthAnim = new(300f, 1.2f, 20f, 200f);
@@ -92,12 +101,7 @@ namespace AliceInCradleHack.module.modules.client.clickgui
         private readonly Stopwatch _clock = Stopwatch.StartNew();
         private long _lastFrameMs;
 
-        // Cursor state.
-        private bool _cursorFlagAdded;
-        private bool _forcedOsCursor;
-        private bool _prevCursorVisible = true;
-        private CursorLockMode _prevLockState = CursorLockMode.None;
-        private bool _lockStateSaved;
+        // Cursor state is managed by the shared GuiInputLock (keyed by CursorFlagKey).
 
         // Config persistence (throttled).
         private readonly HashSet<Config> _dirtyConfigs = new();
@@ -122,6 +126,7 @@ namespace AliceInCradleHack.module.modules.client.clickgui
             ClickGuiBehaviour.EnsureCreated();
             AcquireCursor();
             _lastFrameMs = 0L;
+            ResetLiquidLayout();
             if (!EffectiveAttached)
             {
                 // Standalone mode: start from a small pill and expand.
@@ -142,12 +147,14 @@ namespace AliceInCradleHack.module.modules.client.clickgui
             _settingsConfig = null;
             _drawerConfig = null;
             _expandedMultiChoice = null;
+            ClosePopup(true);
             _settingsAnim.Reset(0f);
             _categoryScrollbarDragging = false;
             _listScrollbarDragging = false;
             _settingsScrollbarDragging = false;
             _activeSlider = null;
             _bindCapture = null;
+            _windowDragging = false;
             _openAnim.TargetValue = 0f;
             ReleaseCursor();
             FlushDirty();
@@ -156,97 +163,52 @@ namespace AliceInCradleHack.module.modules.client.clickgui
         /// <summary>Whether the ClickGUI behaviour needs to keep drawing this frame.</summary>
         public bool ShouldRender => IsOpen || _closing || (!EffectiveAttached && _openAnim.CurrentValue > 0.01f);
 
-        private bool EffectiveAttached => AttachToIsland && DynamicIsland.Instance.Enabled;
+        public bool EffectiveAttached => AttachToIsland && DynamicIsland.Instance.Enabled;
 
-        private void AcquireCursor()
-        {
-            _cursorFlagAdded = false;
-            _forcedOsCursor = false;
-            _lockStateSaved = false;
-            try
-            {
-                _prevLockState = Cursor.lockState;
-                _lockStateSaved = true;
-                Cursor.lockState = CursorLockMode.None;
-                // Prefer the game's own cursor (refcounted flagger; keeps the original look).
-                if (XX.CURS.Active != null)
-                {
-                    XX.CURS.Active.Add(CursorFlagKey);
-                    _cursorFlagAdded = true;
-                }
-            }
-            catch (Exception ex)
-            {
-                Log.Warn($"Failed to activate game cursor, falling back to OS cursor: {ex.Message}");
-                ForceOsCursor();
-            }
-        }
+        private void AcquireCursor() => GuiInputLock.Acquire(CursorFlagKey);
 
         /// <summary>
         /// Called every rendered frame while open: the game cursor flag can take a frame to
-        /// apply or drop mid-session, so fall back to (or restore from) the OS cursor here.
+        /// apply or drop mid-session, so the shared lock maintains an OS-cursor fallback.
         /// </summary>
         private void MaintainCursor()
         {
             if (!IsOpen) return;
-            bool gameCursorActive = false;
-            if (_cursorFlagAdded)
-            {
-                try { gameCursorActive = XX.CURS.isActive(); } catch { }
-            }
-            if (!gameCursorActive)
-            {
-                ForceOsCursor();
-            }
-            else if (_forcedOsCursor)
-            {
-                try { Cursor.visible = _prevCursorVisible; } catch { }
-                _forcedOsCursor = false;
-            }
+            GuiInputLock.Maintain(CursorFlagKey);
         }
 
-        private void ForceOsCursor()
-        {
-            if (_forcedOsCursor) return;
-            try
-            {
-                _prevCursorVisible = Cursor.visible;
-                Cursor.visible = true;
-                _forcedOsCursor = true;
-            }
-            catch { }
-        }
-
-        private void ReleaseCursor()
-        {
-            if (_cursorFlagAdded)
-            {
-                try { XX.CURS.Active?.Rem(CursorFlagKey); } catch { }
-                _cursorFlagAdded = false;
-            }
-            if (_forcedOsCursor)
-            {
-                try { Cursor.visible = _prevCursorVisible; } catch { }
-                _forcedOsCursor = false;
-            }
-            if (_lockStateSaved)
-            {
-                try { Cursor.lockState = _prevLockState; } catch { }
-                _lockStateSaved = false;
-            }
-        }
+        private void ReleaseCursor() => GuiInputLock.Release(CursorFlagKey);
 
         #endregion
 
         #region Layout / Measure
 
-        private float ListWidth => Mathf.Max(620f, Screen.width * ListWidthPercent / 100f);
-        private float MaxPanelHeight => Mathf.Max(240f, Screen.height * MaxHeightPercent / 100f);
+        private float ListWidth
+        {
+            get
+            {
+                float available = Mathf.Max(620f, Screen.width - 80f);
+                float preferred = Mathf.Clamp(Screen.width * ListWidthPercent / 100f, 900f, 1180f);
+                return Mathf.Min(available, preferred);
+            }
+        }
+
+        private float MaxPanelHeight =>
+            Mathf.Min(Mathf.Max(360f, Screen.height - 88f),
+                Mathf.Max(440f, Screen.height * MaxHeightPercent / 100f));
+
+        private float MinPanelHeight => Mathf.Min(520f, MaxPanelHeight);
 
         private float DrawerWidth(float panelWidth)
         {
-            return panelWidth * Mathf.Clamp(SettingsWidthPercent, 0f, 33.333f) / 100f;
+            float desired = panelWidth * Mathf.Clamp(SettingsWidthPercent, 25f, 45f) / 100f;
+            return Mathf.Min(panelWidth * 0.46f, Mathf.Max(340f, desired));
         }
+
+        private static float CategoryWidth(float viewportWidth) =>
+            Mathf.Clamp(viewportWidth * 0.18f, 140f, 176f);
+
+        private static int ModuleColumns(float contentWidth) => contentWidth >= 520f ? 2 : 1;
 
         private List<(string Category, List<Module> Modules)> BuildGroups()
         {
@@ -283,15 +245,26 @@ namespace AliceInCradleHack.module.modules.client.clickgui
         /// <summary>Current panel content size (without island padding), in pixels.</summary>
         public IHudElement.Size Measure()
         {
+            if (GuiAppearance.UseLiquidGlass) return MeasureLiquid();
             // Use the fullest category so switching categories never resizes the panel.
             var groups = BuildGroups();
             float rowsHeight = MeasureRowsHeight(groups.Count);
+            float viewportWidth = ListWidth - ListPadding * 2f;
+            float categoryWidth = CategoryWidth(viewportWidth);
+            float moduleContentWidth = Mathf.Max(0f,
+                viewportWidth - categoryWidth - ColumnSpacing - ScrollbarReserve);
+            int columns = ModuleColumns(moduleContentWidth);
             foreach (var group in groups)
-                rowsHeight = Mathf.Max(rowsHeight, MeasureRowsHeight(group.Modules.Count));
+            {
+                int moduleRows = Mathf.CeilToInt(group.Modules.Count / (float)columns);
+                rowsHeight = Mathf.Max(rowsHeight, MeasureRowsHeight(moduleRows));
+            }
 
+            // Keep a useful working area even when the current installation has few modules.
             // The settings drawer overlays the panel, so opening it never changes the GUI size.
             float contentHeight = HeaderHeight + rowsHeight + FooterHeight + ListPadding;
-            return new IHudElement.Size(ListWidth, Mathf.Min(contentHeight, MaxPanelHeight));
+            float height = Mathf.Min(MaxPanelHeight, Mathf.Max(MinPanelHeight, contentHeight));
+            return new IHudElement.Size(ListWidth, height);
         }
 
         #endregion
@@ -302,15 +275,22 @@ namespace AliceInCradleHack.module.modules.client.clickgui
         public void RenderFrame()
         {
             long now = _clock.ElapsedMilliseconds;
-            float dt = _lastFrameMs == 0L ? 0.016f : Math.Min((now - _lastFrameMs) / 1000f, 0.05f);
-            _lastFrameMs = now;
+            var e = Event.current;
+            // OnGUI runs Layout, Repaint and input events for one frame. Advancing springs on
+            // Repaint with the time since the immediately preceding event makes them appear
+            // almost frozen. Tick once per rendered frame with the full frame interval instead.
+            float dt = 0f;
+            if (e == null || e.type == EventType.Repaint)
+            {
+                dt = _lastFrameMs == 0L ? 0.016f : Math.Min((now - _lastFrameMs) / 1000f, 0.05f);
+                _lastFrameMs = now;
+            }
 
             FlushDirtyThrottled();
             MaintainCursor();
-
-            var e = Event.current;
             if (e != null)
             {
+                if (HandlePopupInput(e)) return;
                 HandleBindCapture(e);
                 HandleEscape(e);
                 // While closing, the panel is non-interactive: swallow mouse input.
@@ -320,10 +300,15 @@ namespace AliceInCradleHack.module.modules.client.clickgui
 
             bool attached = (IsOpen || _closing) && EffectiveAttached;
             var size = Measure();
+            if (!attached && e != null)
+            {
+                HandleWindowDrag(e, size);
+            }
             Rect panel;
             float alpha;
             _openAnim.Update(dt);
             _settingsAnim.Update(dt);
+            UpdatePopupMotion(dt);
             if (_settingsAnim.TargetValue <= 0f && _settingsAnim.CurrentValue <= 0.01f)
             {
                 _settingsAnim.Reset(0f);
@@ -344,9 +329,12 @@ namespace AliceInCradleHack.module.modules.client.clickgui
                 _heightAnim.Update(dt);
                 float w = Mathf.Max(1f, _widthAnim.CurrentValue);
                 float h = Mathf.Max(1f, _heightAnim.CurrentValue);
-                float x = (Screen.width - w) / 2f;
-                float y = DynamicIsland.Instance.TopMargin + Screen.height * OffsetYPercent / 100f;
-                panel = new Rect(x, y, w, h);
+                // Standalone position comes from the ClickGuiWindow HUD component
+                // (draggable in the HUD designer); fall back to centered when absent.
+                var alignment = HudManager.Get<ClickGuiWindowComponent>()?.Alignment;
+                panel = alignment != null
+                    ? alignment.GetBounds(w, h)
+                    : new Rect((Screen.width - w) / 2f, 88f, w, h);
                 alpha = Mathf.Clamp01(_openAnim.CurrentValue);
             }
 
@@ -360,8 +348,58 @@ namespace AliceInCradleHack.module.modules.client.clickgui
             Render(panel, dt, alpha);
         }
 
+        #region Standalone window dragging
+
+        /// <summary>
+        /// Lets the standalone ClickGUI window be moved by dragging its title bar,
+        /// without opening the HUD designer. Position is stored in the ClickGuiWindow
+        /// component's alignment and saved through the throttled config flush.
+        /// </summary>
+        private void HandleWindowDrag(Event e, IHudElement.Size size)
+        {
+            if (!IsOpen) return;
+            var alignment = HudManager.Get<ClickGuiWindowComponent>()?.Alignment;
+            if (alignment == null) return;
+
+            switch (e.type)
+            {
+                case EventType.MouseDown when e.button == 0:
+                    if (_closing) return;
+                    var bounds = alignment.GetBounds(size.Width, size.Height);
+                    // Liquid's search and action buttons occupy the rest of its app bar.
+                    var header = GuiAppearance.UseLiquidGlass
+                        ? new Rect(bounds.x, bounds.y, Mathf.Min(210f, bounds.width), LiquidAppBarHeight)
+                        : new Rect(bounds.x, bounds.y, Mathf.Max(0f, bounds.width - 150f), HeaderHeight);
+                    if (!header.Contains(e.mousePosition)) return;
+                    _windowDragging = true;
+                    _windowGrabOffset = bounds.center - e.mousePosition;
+                    e.Use();
+                    break;
+                case EventType.MouseDrag when e.button == 0 && _windowDragging:
+                    var center = e.mousePosition + _windowGrabOffset;
+                    center.x = hud.designer.HudSnap.ClampCenter(center.x, size.Width, Screen.width);
+                    center.y = hud.designer.HudSnap.ClampCenter(center.y, size.Height, Screen.height);
+                    alignment.SetFromCenter(center, new Vector2(size.Width, size.Height));
+                    e.Use();
+                    break;
+                case EventType.MouseUp when e.button == 0 && _windowDragging:
+                    _windowDragging = false;
+                    MarkDirty(alignment.VerticalOffset);
+                    e.Use();
+                    break;
+            }
+        }
+
+        #endregion
+
         private void Render(Rect panel, float dt, float alpha)
         {
+            if (GuiAppearance.UseLiquidGlass)
+            {
+                RenderLiquid(panel, dt, alpha);
+                return;
+            }
+
             var previousColor = GUI.color;
             GUI.color = new Color(1f, 1f, 1f, alpha);
             try
@@ -369,14 +407,16 @@ namespace AliceInCradleHack.module.modules.client.clickgui
                 // Panel background (on top of the island's own translucent background when attached).
                 var bg = ImGuiRenderUtil.BackgroundColor;
                 float panelOpacity = Mathf.Clamp01(ImGuiRenderUtil.BackgroundOpacity * 3f);
-                int radius = Mathf.Max(1, Mathf.RoundToInt(Mathf.Min(18f, panel.height / 2f)));
-                ImGuiRenderUtil.DrawRoundedRect(panel, new Color(bg.r, bg.g, bg.b, bg.a * panelOpacity * alpha), radius);
+                int radius = Mathf.Max(1, Mathf.RoundToInt(Mathf.Min(22f, panel.height / 2f)));
+                ImGuiRenderUtil.DrawSurface(panel,
+                    new Color(bg.r, bg.g, bg.b, bg.a * panelOpacity * alpha), radius,
+                    GlassSurfaceRole.Panel, LiquidGlassInteraction.Basic(), AccentColor);
 
                 GUI.BeginGroup(panel);
                 try
                 {
                     _hoveredModule = null;
-                    DrawHeader(panel.width);
+                    DrawHeader(panel.width, dt);
                     float innerY = HeaderHeight;
                     float innerH = Mathf.Max(0f, panel.height - HeaderHeight - FooterHeight - ListPadding);
                     var listRect = new Rect(ListPadding, innerY, panel.width - ListPadding * 2f, innerH);
@@ -403,6 +443,7 @@ namespace AliceInCradleHack.module.modules.client.clickgui
                 {
                     GUI.EndGroup();
                 }
+                DrawActivePopup(dt);
             }
             finally
             {
@@ -410,10 +451,10 @@ namespace AliceInCradleHack.module.modules.client.clickgui
             }
         }
 
-        private void DrawHeader(float panelWidth)
+        private void DrawHeader(float panelWidth, float dt)
         {
             var rect = new Rect(ListPadding + 2f, 0f, panelWidth - ListPadding * 2f - 4f, HeaderHeight);
-            var titleRect = new Rect(rect.x, rect.y, Mathf.Max(0f, rect.width - 118f), rect.height);
+            var titleRect = new Rect(rect.x, rect.y, Mathf.Max(0f, rect.width - 154f), rect.height);
             var titleStyle = TitleStyle;
             if (_bindCapture != null)
             {
@@ -427,10 +468,13 @@ namespace AliceInCradleHack.module.modules.client.clickgui
             }
 
             var e = Event.current;
-            var settingsRect = new Rect(rect.xMax - 102f, rect.y + 7f, 58f, 24f);
+            var settingsRect = new Rect(rect.xMax - 134f, rect.y + 12f, 76f, 30f);
             bool settingsHovered = e != null && settingsRect.Contains(e.mousePosition);
-            ImGuiRenderUtil.DrawRoundedRect(settingsRect,
-                new Color(1f, 1f, 1f, settingsHovered ? 0.13f : 0.06f), 6);
+            ImGuiRenderUtil.DrawSurface(settingsRect,
+                new Color(1f, 1f, 1f, settingsHovered ? 0.13f : 0.06f), 9,
+                GlassSurfaceRole.HeaderButton,
+                GlassInteraction("header:settings", settingsRect, settingsHovered ? 1f : 0f, dt),
+                AccentColor);
             var hintStyle = HintStyle;
             hintStyle.normal.textColor = settingsHovered ? AccentColor : ImGuiRenderUtil.SubTextColor;
             hintStyle.alignment = TextAnchor.MiddleCenter;
@@ -442,7 +486,7 @@ namespace AliceInCradleHack.module.modules.client.clickgui
             }
 
             hintStyle.normal.textColor = ImGuiRenderUtil.SubTextColor;
-            GUI.Label(new Rect(rect.xMax - 38f, rect.y, 38f, rect.height), "RShift", hintStyle);
+            GUI.Label(new Rect(rect.xMax - 50f, rect.y, 50f, rect.height), "RShift", hintStyle);
             hintStyle.alignment = TextAnchor.MiddleLeft;
         }
 
@@ -477,11 +521,10 @@ namespace AliceInCradleHack.module.modules.client.clickgui
                 _listScroll = 0f;
             }
 
-            float categoryWidth = Mathf.Clamp(viewport.width * 0.19f, 96f, 132f);
-            const float columnSpacing = 12f;
+            float categoryWidth = CategoryWidth(viewport.width);
             var categoryViewport = new Rect(viewport.x, viewport.y, categoryWidth, viewport.height);
-            var moduleViewport = new Rect(viewport.x + categoryWidth + columnSpacing, viewport.y,
-                Mathf.Max(0f, viewport.width - categoryWidth - columnSpacing), viewport.height);
+            var moduleViewport = new Rect(viewport.x + categoryWidth + ColumnSpacing, viewport.y,
+                Mathf.Max(0f, viewport.width - categoryWidth - ColumnSpacing), viewport.height);
 
             DrawCategoryList(categoryViewport, groups, dt);
             DrawSelectedCategoryModules(moduleViewport, groups[selectedIndex].Modules, dt);
@@ -493,20 +536,27 @@ namespace AliceInCradleHack.module.modules.client.clickgui
             float contentHeight = MeasureRowsHeight(groups.Count);
             HandleWheel(viewport, contentHeight, ref _categoryScroll, !_listInputBlocked);
             float contentWidth = Mathf.Max(0f, viewport.width - ScrollbarReserve);
-
-            GUI.BeginGroup(viewport);
-            GUI.BeginGroup(new Rect(0f, -_categoryScroll, contentWidth,
-                Mathf.Max(viewport.height, contentHeight)));
-            float y = 0f;
-            foreach (var group in groups)
+            var previousClip = ImGuiRenderUtil.PushGlassClip(viewport);
+            try
             {
-                DrawCategoryRow(new Rect(0f, y, contentWidth, RowHeight), group.Category, dt);
-                y += RowHeight + RowSpacing;
+                GUI.BeginGroup(viewport);
+                GUI.BeginGroup(new Rect(0f, -_categoryScroll, contentWidth,
+                    Mathf.Max(viewport.height, contentHeight)));
+                float y = 0f;
+                foreach (var group in groups)
+                {
+                    DrawCategoryRow(new Rect(0f, y, contentWidth, RowHeight), group.Category, dt);
+                    y += RowHeight + RowSpacing;
+                }
+                GUI.EndGroup();
+                GUI.EndGroup();
+                DrawScrollbar(viewport, contentHeight, ref _categoryScroll,
+                    ref _categoryScrollbarDragging, ref _categoryScrollbarGrabOffset, !_listInputBlocked, dt);
             }
-            GUI.EndGroup();
-            GUI.EndGroup();
-            DrawScrollbar(viewport, contentHeight, ref _categoryScroll,
-                ref _categoryScrollbarDragging, ref _categoryScrollbarGrabOffset, !_listInputBlocked);
+            finally
+            {
+                ImGuiRenderUtil.PopGlassClip(previousClip);
+            }
         }
 
         private void DrawCategoryRow(Rect rect, string category, float dt)
@@ -515,16 +565,17 @@ namespace AliceInCradleHack.module.modules.client.clickgui
             bool selected = string.Equals(category, _selectedCategory, StringComparison.OrdinalIgnoreCase);
             bool hovered = !_listInputBlocked && e != null && rect.Contains(e.mousePosition);
             float hover = Anim(_hoverAnim, "category:" + category, hovered ? 1f : 0f, dt, 7f);
-            ImGuiRenderUtil.DrawRoundedRect(rect,
-                new Color(1f, 1f, 1f, (selected ? 0.12f : 0.025f) + hover * 0.06f), 6);
+            ImGuiRenderUtil.DrawSurface(rect,
+                new Color(1f, 1f, 1f, (selected ? 0.12f : 0.025f) + hover * 0.06f), 10,
+                GlassSurfaceRole.Category, GlassInteraction("category:" + category, rect, hover, dt, selected), AccentColor);
 
             var style = CategoryStyle;
             style.normal.textColor = selected
                 ? AccentColor
                 : (hovered ? ImGuiRenderUtil.TextColor : ImGuiRenderUtil.SubTextColor);
             string label = category.ToUpperInvariant();
-            GUI.Label(new Rect(rect.x + 10f, rect.y, Mathf.Max(0f, rect.width - 16f), rect.height),
-                Ellipsis(label, style, Mathf.Max(0f, rect.width - 16f)), style);
+            GUI.Label(new Rect(rect.x + 14f, rect.y, Mathf.Max(0f, rect.width - 24f), rect.height),
+                Ellipsis(label, style, Mathf.Max(0f, rect.width - 24f)), style);
 
             if (e != null && e.type == EventType.MouseDown && e.button == 0 && hovered)
             {
@@ -537,30 +588,47 @@ namespace AliceInCradleHack.module.modules.client.clickgui
         {
             if (string.Equals(_selectedCategory, category, StringComparison.OrdinalIgnoreCase)) return;
             _selectedCategory = category;
+            _categoryTransition = 0f;
             _listScroll = 0f;
             _listScrollbarDragging = false;
+            ClosePopup(true);
             CloseSettings();
         }
 
         private void DrawSelectedCategoryModules(Rect viewport, List<Module> modules, float dt)
         {
-            float contentHeight = MeasureRowsHeight(modules.Count);
-            HandleWheel(viewport, contentHeight, ref _listScroll, !_listInputBlocked);
             float contentWidth = Mathf.Max(0f, viewport.width - ScrollbarReserve);
+            int columns = ModuleColumns(contentWidth);
+            int rows = Mathf.CeilToInt(modules.Count / (float)columns);
+            float contentHeight = MeasureRowsHeight(rows);
+            HandleWheel(viewport, contentHeight, ref _listScroll, !_listInputBlocked);
 
-            GUI.BeginGroup(viewport);
-            GUI.BeginGroup(new Rect(0f, -_listScroll, contentWidth,
-                Mathf.Max(viewport.height, contentHeight)));
-            float y = 0f;
-            foreach (var module in modules)
+            var previousClip = ImGuiRenderUtil.PushGlassClip(viewport);
+            try
             {
-                DrawModuleRow(new Rect(0f, y, contentWidth, RowHeight), module, dt);
-                y += RowHeight + RowSpacing;
+                GUI.BeginGroup(viewport);
+                GUI.BeginGroup(new Rect(0f, -_listScroll, contentWidth,
+                    Mathf.Max(viewport.height, contentHeight)));
+                float cardWidth = columns > 1
+                    ? (contentWidth - ModuleColumnSpacing * (columns - 1)) / columns
+                    : contentWidth;
+                for (int i = 0; i < modules.Count; i++)
+                {
+                    int column = i % columns;
+                    int row = i / columns;
+                    var cardRect = new Rect(column * (cardWidth + ModuleColumnSpacing),
+                        row * (RowHeight + RowSpacing), cardWidth, RowHeight);
+                    DrawModuleRow(cardRect, modules[i], dt);
+                }
+                GUI.EndGroup();
+                GUI.EndGroup();
+                DrawScrollbar(viewport, contentHeight, ref _listScroll,
+                    ref _listScrollbarDragging, ref _listScrollbarGrabOffset, !_listInputBlocked, dt);
             }
-            GUI.EndGroup();
-            GUI.EndGroup();
-            DrawScrollbar(viewport, contentHeight, ref _listScroll,
-                ref _listScrollbarDragging, ref _listScrollbarGrabOffset, !_listInputBlocked);
+            finally
+            {
+                ImGuiRenderUtil.PopGlassClip(previousClip);
+            }
         }
 
         private void DrawModuleRow(Rect rect, Module module, float dt)
@@ -572,8 +640,10 @@ namespace AliceInCradleHack.module.modules.client.clickgui
 
             bool settingsOpen = _settingsModule == module;
             float baseAlpha = settingsOpen ? 0.10f : 0.035f;
-            ImGuiRenderUtil.DrawRoundedRect(rect,
-                new Color(1f, 1f, 1f, baseAlpha + hover * 0.065f), 6);
+            ImGuiRenderUtil.DrawSurface(rect,
+                new Color(1f, 1f, 1f, baseAlpha + hover * 0.065f), 10,
+                GlassSurfaceRole.Module,
+                GlassInteraction("module:" + module.Name, rect, hover, dt, settingsOpen, module.IsEnabled), AccentColor);
 
             var accent = AccentColor;
             var style = RowStyle;
@@ -581,13 +651,14 @@ namespace AliceInCradleHack.module.modules.client.clickgui
                 ? ImGuiRenderUtil.TextColor
                 : (hovered ? ImGuiRenderUtil.TextColor : ImGuiRenderUtil.SubTextColor);
             style.fontStyle = module.IsEnabled ? FontStyle.Bold : FontStyle.Normal;
-            float labelWidth = Mathf.Max(0f, rect.width - 62f);
-            GUI.Label(new Rect(rect.x + 11f, rect.y, labelWidth, rect.height),
+            float labelWidth = Mathf.Max(0f, rect.width - 88f);
+            GUI.Label(new Rect(rect.x + 15f, rect.y, labelWidth, rect.height),
                 Ellipsis(module.Name, style, labelWidth), style);
 
-            var capsule = new Rect(rect.xMax - 45f, rect.y + (rect.height - 16f) / 2f, 34f, 16f);
-            float toggle = Anim(_toggleAnim, "module:" + module.Name, module.IsEnabled ? 1f : 0f, dt, 10f);
-            ImGuiRenderUtil.DrawToggle(capsule, toggle, accent);
+            var capsule = new Rect(rect.xMax - 64f, rect.y + (rect.height - 32f) / 2f, 52f, 32f);
+            float toggle = ToggleMotion("module:" + module.Name, module.IsEnabled, dt);
+            ImGuiRenderUtil.DrawToggle(capsule, toggle, accent,
+                GlassInteraction("toggle:" + module.Name, capsule, hover, dt, enabled: module.IsEnabled));
 
             if (e != null && e.type == EventType.MouseDown && hovered)
             {
@@ -617,6 +688,7 @@ namespace AliceInCradleHack.module.modules.client.clickgui
 
         private void OpenSettings(Config config, Module module)
         {
+            ClosePopup(true);
             _settingsModule = module;
             _settingsConfig = config;
             _drawerConfig = config;
@@ -634,6 +706,7 @@ namespace AliceInCradleHack.module.modules.client.clickgui
             _settingsModule = null;
             _settingsConfig = null;
             _expandedMultiChoice = null;
+            ClosePopup(true);
             _settingsAnim.TargetValue = 0f;
             _settingsScrollbarDragging = false;
             _activeSlider = null;
@@ -652,9 +725,11 @@ namespace AliceInCradleHack.module.modules.client.clickgui
             try
             {
                 var bg = ImGuiRenderUtil.BackgroundColor;
-                ImGuiRenderUtil.DrawRoundedRect(rect, new Color(bg.r, bg.g, bg.b, 0.96f * previousColor.a), 12);
-                DrawSettingsColumn(new Rect(rect.x + 8f, rect.y + 6f,
-                    Mathf.Max(0f, rect.width - 16f), Mathf.Max(0f, rect.height - 12f)), dt);
+                ImGuiRenderUtil.DrawSurface(rect,
+                    new Color(bg.r, bg.g, bg.b, 0.96f * previousColor.a), 16,
+                    GlassSurfaceRole.Drawer, LiquidGlassInteraction.Basic(selected: true), AccentColor);
+                DrawSettingsColumn(new Rect(rect.x + 12f, rect.y + 10f,
+                    Mathf.Max(0f, rect.width - 24f), Mathf.Max(0f, rect.height - 20f)), dt);
             }
             finally
             {
@@ -670,15 +745,17 @@ namespace AliceInCradleHack.module.modules.client.clickgui
             var titleStyle = RowStyle;
             titleStyle.normal.textColor = AccentColor;
             titleStyle.fontStyle = FontStyle.Bold;
-            float titleWidth = Mathf.Max(0f, rect.width - 28f);
+            float titleWidth = Mathf.Max(0f, rect.width - 40f);
             GUI.Label(new Rect(rect.x + 4f, rect.y, titleWidth, SettingsRowHeight),
                 Ellipsis(config.Name, titleStyle, titleWidth), titleStyle);
 
-            var closeRect = new Rect(rect.xMax - 22f, rect.y + 3f, 18f, 18f);
+            var closeRect = new Rect(rect.xMax - 28f, rect.y + 7f, 26f, 26f);
             var e = Event.current;
             bool closeHovered = e != null && closeRect.Contains(e.mousePosition);
             float closeHover = Anim(_hoverAnim, "close", closeHovered ? 1f : 0f, dt, 8f);
-            ImGuiRenderUtil.DrawRoundedRect(closeRect, new Color(1f, 1f, 1f, 0.06f + closeHover * 0.1f));
+            ImGuiRenderUtil.DrawSurface(closeRect,
+                new Color(1f, 1f, 1f, 0.06f + closeHover * 0.1f), 8,
+                GlassSurfaceRole.CloseButton, GlassInteraction("settings:close", closeRect, closeHover, dt), AccentColor);
             var subStyle = SubStyle;
             subStyle.normal.textColor = ImGuiRenderUtil.SubTextColor;
             subStyle.alignment = TextAnchor.MiddleCenter;
@@ -697,21 +774,28 @@ namespace AliceInCradleHack.module.modules.client.clickgui
             float contentHeight = MeasureSettingsHeight(config, contentWidth, 0);
             HandleWheel(viewport, contentHeight, ref _settingsScroll);
 
-            GUI.BeginGroup(viewport);
-            GUI.BeginGroup(new Rect(0f, -_settingsScroll, contentWidth, Mathf.Max(viewport.height, contentHeight)));
-            float cy = 0f;
-            foreach (var value in config.Children)
+            var previousClip = ImGuiRenderUtil.PushGlassClip(viewport);
+            try
             {
-                cy += DrawValue(value, null, 0f, cy, contentWidth, dt, 0);
+                GUI.BeginGroup(viewport);
+                GUI.BeginGroup(new Rect(0f, -_settingsScroll, contentWidth, Mathf.Max(viewport.height, contentHeight)));
+                float cy = 0f;
+                foreach (var value in config.Children)
+                {
+                    cy += DrawValue(value, null, 0f, cy, contentWidth, dt, 0);
+                }
+                GUI.EndGroup();
+                GUI.EndGroup();
+                DrawScrollbar(viewport, contentHeight, ref _settingsScroll,
+                    ref _settingsScrollbarDragging, ref _settingsScrollbarGrabOffset, allowInput: true, dt: dt);
             }
-            GUI.EndGroup();
-            GUI.EndGroup();
-            DrawScrollbar(viewport, contentHeight, ref _settingsScroll,
-                ref _settingsScrollbarDragging, ref _settingsScrollbarGrabOffset);
-        }
+            finally
+            {
+                ImGuiRenderUtil.PopGlassClip(previousClip);
+            }        }
 
-        private static void DrawScrollbar(Rect viewport, float contentHeight, ref float scroll,
-            ref bool dragging, ref float grabOffset, bool allowInput = true)
+        private void DrawScrollbar(Rect viewport, float contentHeight, ref float scroll,
+            ref bool dragging, ref float grabOffset, bool allowInput = true, float dt = 0.016f)
         {
             float maxScroll = Mathf.Max(0f, contentHeight - viewport.height);
             scroll = Mathf.Clamp(scroll, 0f, maxScroll);
@@ -721,7 +805,7 @@ namespace AliceInCradleHack.module.modules.client.clickgui
                 return;
             }
 
-            var track = new Rect(viewport.xMax - 3f, viewport.y + 2f, 3f, viewport.height - 4f);
+            var track = new Rect(viewport.xMax - 4f, viewport.y + 2f, 4f, viewport.height - 4f);
             float thumbHeight = Mathf.Max(24f, track.height * viewport.height / contentHeight);
             thumbHeight = Mathf.Min(track.height, thumbHeight);
             float thumbTravel = Mathf.Max(0f, track.height - thumbHeight);
@@ -748,9 +832,13 @@ namespace AliceInCradleHack.module.modules.client.clickgui
                 e.Use();
             }
 
-            ImGuiRenderUtil.DrawRoundedRect(track, new Color(1f, 1f, 1f, 0.045f), 1);
-            ImGuiRenderUtil.DrawRoundedRect(thumb,
-                new Color(1f, 1f, 1f, dragging ? 0.42f : 0.22f), 2);
+            ImGuiRenderUtil.DrawSurface(track, new Color(1f, 1f, 1f, 0.045f), 2,
+                GlassSurfaceRole.ScrollTrack);
+            var interaction = GlassInteraction("scrollbar:" + viewport.x + ":" + viewport.y, thumb,
+                e != null && thumb.Contains(e.mousePosition) ? 1f : 0f, dt, dragging: dragging);
+            ImGuiRenderUtil.DrawSurface(thumb,
+                new Color(1f, 1f, 1f, dragging ? 0.42f : 0.22f), 4,
+                GlassSurfaceRole.ScrollThumb, interaction);
         }
 
         private float MeasureSettingsHeight(Config config, float width, int indent)
@@ -772,18 +860,9 @@ namespace AliceInCradleHack.module.modules.client.clickgui
                 case ValueType.ModeGroup:
                     return MeasureGroupHeight(value, width, indent);
                 default:
-                    float height = ValueRowHeight(value) + RowSpacing;
-                    if (value.Type == ValueType.MultiChoice &&
-                        string.Equals(_expandedMultiChoice, value.GetPath(), StringComparison.Ordinal))
-                        height += MultiChoiceOptionsHeight(value);
-                    return height;
+                    // Choice menus are overlays; opening one never changes scroll geometry.
+                    return ValueRowHeight(value) + RowSpacing;
             }
-        }
-
-        private float MultiChoiceOptionsHeight(Value value)
-        {
-            int count = GetMultiChoices(value).Length;
-            return count == 0 ? 0f : 6f + count * 30f;
         }
 
         private static float ValueRowHeight(Value value)
@@ -865,13 +944,16 @@ namespace AliceInCradleHack.module.modules.client.clickgui
             var e = Event.current;
             bool hovered = e != null && rect.Contains(e.mousePosition);
             float hover = Anim(_hoverAnim, "s:" + value.GetPath(), hovered ? 1f : 0f, dt, 6f);
-            ImGuiRenderUtil.DrawRoundedRect(rect, new Color(1f, 1f, 1f, 0.03f + hover * 0.06f), 6);
-            DrawRowLabel(new Rect(rect.x, rect.y, Mathf.Max(0f, rect.width - 48f), rect.height), value.Name);
+            ImGuiRenderUtil.DrawSurface(rect, new Color(1f, 1f, 1f, 0.03f + hover * 0.06f), 10,
+                GlassSurfaceRole.SettingRow,
+                GlassInteraction("setting:" + value.GetPath(), rect, hover, dt), AccentColor);
+            DrawRowLabel(new Rect(rect.x + 6f, rect.y, Mathf.Max(0f, rect.width - 64f), rect.height), value.Name);
 
             bool on = value is Value<bool> b && b.Get();
-            float knob = Anim(_toggleAnim, value.GetPath(), on ? 1f : 0f, dt, 8f);
-            var capsule = new Rect(rect.xMax - 40f, rect.y + (rect.height - 16f) / 2f, 34f, 16f);
-            ImGuiRenderUtil.DrawToggle(capsule, knob, AccentColor);
+            float knob = ToggleMotion(value.GetPath(), on, dt);
+            var capsule = new Rect(rect.xMax - 62f, rect.y + (rect.height - 32f) / 2f, 52f, 32f);
+            ImGuiRenderUtil.DrawToggle(capsule, knob, AccentColor,
+                GlassInteraction("setting:toggle:" + value.GetPath(), capsule, hover, dt, enabled: on));
 
             if (e != null && e.type == EventType.MouseDown && e.button == 0 && hovered)
             {
@@ -890,28 +972,41 @@ namespace AliceInCradleHack.module.modules.client.clickgui
             float current = Convert.ToSingle(value.GetValueObject());
             float t = max > min ? Mathf.InverseLerp(min, max, current) : 0f;
 
-            const float valueW = 60f;
-            var track = new Rect(rect.x + 8f, rect.yMax - 12f,
-                Mathf.Max(1f, rect.width - 16f), 4f);
+            const float valueW = 64f;
+            var track = new Rect(rect.x + 12f, rect.yMax - 15f,
+                Mathf.Max(1f, rect.width - 24f), 6f);
             var hit = new Rect(rect.x, rect.y + SettingsLabelHeight,
                 rect.width, rect.height - SettingsLabelHeight);
 
             var e = Event.current;
             bool hovered = e != null && rect.Contains(e.mousePosition);
             float hover = Anim(_hoverAnim, "s:" + value.GetPath(), hovered ? 1f : 0f, dt, 6f);
-            ImGuiRenderUtil.DrawRoundedRect(rect, new Color(1f, 1f, 1f, 0.03f + hover * 0.06f), 6);
-            DrawRowLabel(new Rect(rect.x, rect.y, Mathf.Max(0f, rect.width - valueW - 6f),
+            bool active = _activeSlider == value;
+            var rowInteraction = GlassInteraction("slider:" + value.GetPath(), rect, hover, dt,
+                dragging: active);
+            ImGuiRenderUtil.DrawSurface(rect, new Color(1f, 1f, 1f, 0.03f + hover * 0.06f), 10,
+                GlassSurfaceRole.SettingRow, rowInteraction, AccentColor);
+            DrawRowLabel(new Rect(rect.x + 6f, rect.y, Mathf.Max(0f, rect.width - valueW - 12f),
                 SettingsLabelHeight), value.Name);
 
             var accent = AccentColor;
-            ImGuiRenderUtil.DrawRoundedRect(track, new Color(1f, 1f, 1f, 0.12f));
+            ImGuiRenderUtil.DrawSurface(track, new Color(1f, 1f, 1f, 0.12f), 3,
+                GlassSurfaceRole.SliderTrack, rowInteraction, accent);
             if (t > 0f)
-                ImGuiRenderUtil.DrawRoundedRect(new Rect(track.x, track.y, track.width * t, track.height),
-                    new Color(accent.r, accent.g, accent.b, 0.85f));
+                ImGuiRenderUtil.DrawSurface(new Rect(track.x, track.y, track.width * t, track.height),
+                    new Color(accent.r, accent.g, accent.b, 0.85f), 3,
+                    GlassSurfaceRole.SliderFill, rowInteraction, accent);
             float knobX = track.x + track.width * t;
-            bool active = _activeSlider == value;
-            ImGuiRenderUtil.DrawRoundedRect(new Rect(knobX - 5f, track.y + track.height / 2f - 5f, 10f, 10f),
-                active || hovered ? accent : new Color(accent.r, accent.g, accent.b, 0.9f));
+            var knobInteraction = GlassInteraction("slider:knob:" + value.GetPath(), rect,
+                hover, dt, enabled: active, dragging: active);
+            float knobSize = 16f + knobInteraction.Press * 5f;
+            var knobRect = new Rect(knobX - knobSize * 0.5f,
+                track.y + track.height * 0.5f - knobSize * 0.5f - knobInteraction.Press * 2f,
+                knobSize, knobSize);
+            knobInteraction.GlowCenter = new Vector2(knobSize * 0.5f, knobSize * 0.5f);
+            ImGuiRenderUtil.DrawSurface(knobRect,
+                active || hovered ? accent : new Color(accent.r, accent.g, accent.b, 0.9f),
+                Mathf.RoundToInt(knobSize * 0.5f), GlassSurfaceRole.SliderKnob, knobInteraction, accent);
 
             var valueStyle = SubStyle;
             valueStyle.normal.textColor = ImGuiRenderUtil.SubTextColor;
@@ -977,9 +1072,19 @@ namespace AliceInCradleHack.module.modules.client.clickgui
                 Mathf.Max(0f, rect.width - 4f), rect.height - SettingsLabelHeight - 8f);
             var style = InputStyle;
             style.normal.textColor = ImGuiRenderUtil.TextColor;
+            style.focused.textColor = ImGuiRenderUtil.TextColor;
+            bool glassInput = GuiAppearance.UseLiquidGlass && LiquidGlassCapture.HasCurrentFrame;
+            if (glassInput)
+            {
+                var interaction = GlassInteraction("input:" + path, inputRect,
+                    Event.current != null && inputRect.Contains(Event.current.mousePosition) ? 1f : 0f,
+                    dt, focused: focused);
+                ImGuiRenderUtil.DrawSurface(inputRect, Color.clear, 8,
+                    GlassSurfaceRole.Input, interaction, AccentColor);
+            }
             GUI.SetNextControlName(control);
             var previousBackground = GUI.backgroundColor;
-            GUI.backgroundColor = new Color(0f, 0f, 0f, 0.35f);
+            GUI.backgroundColor = glassInput ? Color.clear : new Color(0f, 0f, 0f, GuiAppearance.IsLight ? 0.08f : 0.35f);
             string edited = GUI.TextField(inputRect, shown, style);
             GUI.backgroundColor = previousBackground;
             if (edited != shown)
@@ -1006,17 +1111,28 @@ namespace AliceInCradleHack.module.modules.client.clickgui
             string shown = focused && _textBuffers.TryGetValue(path, out var buf) ? buf : current;
 
             // Color swatch preview.
-            var swatch = new Rect(rect.xMax - 22f, rect.y + SettingsLabelHeight + 10f, 16f, 16f);
+            var swatch = new Rect(rect.xMax - 28f, rect.y + SettingsLabelHeight + 8f, 22f, 22f);
             if (ColorUtility.TryParseHtmlString(current, out var color))
-                ImGuiRenderUtil.DrawRoundedRect(swatch, color, 4);
+                ImGuiRenderUtil.DrawSurface(swatch, color, 6,
+                    GlassSurfaceRole.Swatch, LiquidGlassInteraction.Basic(enabled: true), color);
 
             var inputRect = new Rect(rect.x + 2f, rect.y + SettingsLabelHeight + 4f,
-                Mathf.Max(0f, rect.width - 34f), rect.height - SettingsLabelHeight - 8f);
+                Mathf.Max(0f, rect.width - 40f), rect.height - SettingsLabelHeight - 8f);
             var style = InputStyle;
             style.normal.textColor = ImGuiRenderUtil.TextColor;
+            style.focused.textColor = ImGuiRenderUtil.TextColor;
+            bool glassInput = GuiAppearance.UseLiquidGlass && LiquidGlassCapture.HasCurrentFrame;
+            if (glassInput)
+            {
+                var interaction = GlassInteraction("input:" + path, inputRect,
+                    Event.current != null && inputRect.Contains(Event.current.mousePosition) ? 1f : 0f,
+                    dt, focused: focused);
+                ImGuiRenderUtil.DrawSurface(inputRect, Color.clear, 8,
+                    GlassSurfaceRole.Input, interaction, AccentColor);
+            }
             GUI.SetNextControlName(control);
             var previousBackground = GUI.backgroundColor;
-            GUI.backgroundColor = new Color(0f, 0f, 0f, 0.35f);
+            GUI.backgroundColor = glassInput ? Color.clear : new Color(0f, 0f, 0f, GuiAppearance.IsLight ? 0.08f : 0.35f);
             string edited = GUI.TextField(inputRect, shown, style);
             GUI.backgroundColor = previousBackground;
             if (edited != shown)
@@ -1049,27 +1165,35 @@ namespace AliceInCradleHack.module.modules.client.clickgui
             DrawRowLabel(new Rect(rect.x, rect.y, rect.width, SettingsLabelHeight), value.Name);
 
             string current = value.GetValueObject()?.ToString() ?? "";
+            string[] choices = GetEnumChoices(value);
             var capsule = new Rect(rect.x + 2f, rect.y + SettingsLabelHeight + 4f,
                 Mathf.Max(0f, rect.width - 4f), rect.height - SettingsLabelHeight - 8f);
+            if (choices.Length is >= 2 and <= 3)
+            {
+                DrawSegmentedChoice(value, choices, current, capsule, dt);
+                return;
+            }
+
             var e = Event.current;
             bool hovered = e != null && capsule.Contains(e.mousePosition);
+            bool open = IsPopupFor(value);
             float hover = Anim(_hoverAnim, "s:" + value.GetPath(), hovered ? 1f : 0f, dt, 6f);
-            ImGuiRenderUtil.DrawRoundedRect(capsule, new Color(1f, 1f, 1f, 0.08f + hover * 0.08f), 6);
+            ImGuiRenderUtil.DrawSurface(capsule, new Color(1f, 1f, 1f, 0.08f + hover * 0.08f), 10,
+                GlassSurfaceRole.Selector,
+                GlassInteraction("selector:" + value.GetPath(), capsule, hover, dt, open), AccentColor);
             var style = SubStyle;
-            style.normal.textColor = AccentColor;
-            style.alignment = TextAnchor.MiddleCenter;
-            GUI.Label(capsule, Ellipsis(current, style, Mathf.Max(0f, capsule.width - 8f)), style);
+            style.normal.textColor = open ? ImGuiRenderUtil.TextColor : AccentColor;
+            style.alignment = TextAnchor.MiddleLeft;
+            GUI.Label(new Rect(capsule.x + 12f, capsule.y, capsule.width - 36f, capsule.height),
+                Ellipsis(current, style, Mathf.Max(0f, capsule.width - 36f)), style);
+            style.alignment = TextAnchor.MiddleRight;
+            GUI.Label(new Rect(capsule.xMax - 26f, capsule.y, 18f, capsule.height), open ? "^" : "v", style);
             style.alignment = TextAnchor.MiddleLeft;
 
             if (e != null && e.type == EventType.MouseDown && e.button == 0 && hovered)
             {
-                var choices = GetEnumChoices(value);
-                if (choices.Length > 0)
-                {
-                    int index = Array.IndexOf(choices, current);
-                    value.SetByString(choices[(index + 1) % choices.Length]);
-                    MarkDirty(value);
-                }
+                if (open) ClosePopup();
+                else OpenPopup(value, capsule, false);
                 e.Use();
             }
         }
@@ -1077,11 +1201,10 @@ namespace AliceInCradleHack.module.modules.client.clickgui
         private float DrawMultiChoiceRow(Value value, float x, float y, float width, float dt)
         {
             string path = value.GetPath();
-            bool expanded = string.Equals(_expandedMultiChoice, path, StringComparison.Ordinal);
+            bool expanded = IsPopupFor(value);
             var rect = new Rect(x, y, width, SettingsControlRowHeight);
             DrawRowLabel(new Rect(rect.x, rect.y, rect.width, SettingsLabelHeight), value.Name);
 
-            string[] choices = GetMultiChoices(value);
             var selected = GetSelectedChoices(value);
             string summary = selected.Count == 0
                 ? "None"
@@ -1091,58 +1214,25 @@ namespace AliceInCradleHack.module.modules.client.clickgui
             var e = Event.current;
             bool hovered = e != null && capsule.Contains(e.mousePosition);
             float hover = Anim(_hoverAnim, "s:" + path, hovered ? 1f : 0f, dt, 6f);
-            ImGuiRenderUtil.DrawRoundedRect(capsule, new Color(1f, 1f, 1f, 0.08f + hover * 0.08f), 6);
+            ImGuiRenderUtil.DrawSurface(capsule, new Color(1f, 1f, 1f, 0.08f + hover * 0.08f), 10,
+                GlassSurfaceRole.Selector,
+                GlassInteraction("multichoice:" + path, capsule, hover, dt, expanded), AccentColor);
             var style = SubStyle;
             style.normal.textColor = expanded ? ImGuiRenderUtil.TextColor : AccentColor;
-            style.alignment = TextAnchor.MiddleCenter;
-            GUI.Label(capsule, Ellipsis(summary + (expanded ? "  ^" : "  v"), style,
-                Mathf.Max(0f, capsule.width - 8f)), style);
+            style.alignment = TextAnchor.MiddleLeft;
+            GUI.Label(new Rect(capsule.x + 12f, capsule.y, capsule.width - 38f, capsule.height),
+                Ellipsis(summary, style, Mathf.Max(0f, capsule.width - 38f)), style);
+            style.alignment = TextAnchor.MiddleRight;
+            GUI.Label(new Rect(capsule.xMax - 28f, capsule.y, 20f, capsule.height), expanded ? "^" : "+", style);
             style.alignment = TextAnchor.MiddleLeft;
 
-            float optionsHeight = expanded ? MultiChoiceOptionsHeight(value) : 0f;
-            var allRect = new Rect(x, y, width, rect.height + optionsHeight);
-            if (e != null && e.type == EventType.MouseDown && e.button == 0)
+            if (e != null && e.type == EventType.MouseDown && e.button == 0 && hovered)
             {
-                if (hovered)
-                {
-                    _expandedMultiChoice = expanded ? null : path;
-                    e.Use();
-                }
-                else if (expanded && !allRect.Contains(e.mousePosition))
-                {
-                    _expandedMultiChoice = null;
-                }
+                if (expanded) ClosePopup();
+                else OpenPopup(value, capsule, true);
+                e.Use();
             }
-
-            if (!expanded) return SettingsControlRowHeight + RowSpacing;
-
-            float optionY = y + rect.height + 2f;
-            foreach (string choice in choices)
-            {
-                bool selectedChoice = selected.Contains(choice);
-                var optionRect = new Rect(x + 6f, optionY, Mathf.Max(0f, width - 12f), 26f);
-                bool optionHovered = e != null && optionRect.Contains(e.mousePosition);
-                float optionHover = Anim(_hoverAnim, "mc:" + path + ":" + choice, optionHovered ? 1f : 0f, dt, 8f);
-                ImGuiRenderUtil.DrawRoundedRect(optionRect,
-                    new Color(1f, 1f, 1f, 0.035f + optionHover * 0.07f), 5);
-
-                var toggleRect = new Rect(optionRect.x + 5f, optionRect.y + 5f, 30f, 16f);
-                float toggle = Anim(_toggleAnim, "mc:" + path + ":" + choice, selectedChoice ? 1f : 0f, dt, 10f);
-                ImGuiRenderUtil.DrawToggle(toggleRect, toggle, AccentColor);
-                style.normal.textColor = selectedChoice ? ImGuiRenderUtil.TextColor : ImGuiRenderUtil.SubTextColor;
-                GUI.Label(new Rect(optionRect.x + 42f, optionRect.y, optionRect.width - 47f, optionRect.height),
-                    Ellipsis(GetMultiChoiceDisplayName(value, choice), style, optionRect.width - 47f), style);
-
-                if (e != null && e.type == EventType.MouseDown && e.button == 0 && optionHovered)
-                {
-                    ToggleMultiChoice(value, choice, selected);
-                    MarkDirty(value);
-                    e.Use();
-                }
-                optionY += 30f;
-            }
-
-            return SettingsControlRowHeight + RowSpacing + optionsHeight;
+            return SettingsControlRowHeight + RowSpacing;
         }
 
         private string[] GetMultiChoices(Value value)
@@ -1188,7 +1278,14 @@ namespace AliceInCradleHack.module.modules.client.clickgui
             var names = Array.Empty<string>();
             try
             {
-                if (type.GetProperty("Choices")?.GetValue(value) is IEnumerable choices)
+                if (value.Type == ValueType.ModeGroup &&
+                    type.GetProperty("Modes")?.GetValue(value) is IEnumerable modes)
+                {
+                    var list = new List<string>();
+                    foreach (var mode in modes) list.Add(((Value)mode).Name);
+                    names = list.ToArray();
+                }
+                else if (type.GetProperty("Choices")?.GetValue(value) is IEnumerable choices)
                 {
                     var list = new List<string>();
                     foreach (var choice in choices) list.Add(choice.ToString());
@@ -1215,9 +1312,12 @@ namespace AliceInCradleHack.module.modules.client.clickgui
             bool hovered = e != null && capsule.Contains(e.mousePosition);
             float hover = Anim(_hoverAnim, "s:" + value.GetPath(), hovered ? 1f : 0f, dt, 6f);
             var accent = AccentColor;
-            ImGuiRenderUtil.DrawRoundedRect(capsule, capturing
+            var interaction = GlassInteraction("bind:" + value.GetPath(), capsule, hover, dt,
+                capturing, focused: capturing);
+            ImGuiRenderUtil.DrawSurface(capsule, capturing
                 ? new Color(accent.r, accent.g, accent.b, 0.35f)
-                : new Color(1f, 1f, 1f, 0.08f + hover * 0.08f), 6);
+                : new Color(1f, 1f, 1f, 0.08f + hover * 0.08f), 8,
+                GlassSurfaceRole.Selector, interaction, accent);
             var style = SubStyle;
             style.normal.textColor = capturing ? ImGuiRenderUtil.TextColor : accent;
             style.alignment = TextAnchor.MiddleCenter;
@@ -1245,7 +1345,10 @@ namespace AliceInCradleHack.module.modules.client.clickgui
         private void DrawReadOnlyRow(Value value, float x, float y, float width)
         {
             var rect = new Rect(x, y, width, SettingsRowHeight);
-            DrawRowLabel(new Rect(rect.x, rect.y, width * 0.42f, rect.height), value.Name);
+            if (GuiAppearance.UseLiquidGlass)
+                ImGuiRenderUtil.DrawSurface(rect, Color.clear, 9,
+                    GlassSurfaceRole.SettingRow, LiquidGlassInteraction.Basic());
+            DrawRowLabel(new Rect(rect.x + 6f, rect.y, width * 0.42f, rect.height), value.Name);
             string text = "";
             try
             {
@@ -1268,7 +1371,9 @@ namespace AliceInCradleHack.module.modules.client.clickgui
             var e = Event.current;
             bool hovered = e != null && header.Contains(e.mousePosition);
             float hover = Anim(_hoverAnim, "g:" + path, hovered ? 1f : 0f, dt, 6f);
-            ImGuiRenderUtil.DrawRoundedRect(header, new Color(1f, 1f, 1f, 0.02f + hover * 0.05f), 6);
+            ImGuiRenderUtil.DrawSurface(header, new Color(1f, 1f, 1f, 0.02f + hover * 0.05f), 9,
+                GlassSurfaceRole.GroupHeader,
+                GlassInteraction("group:" + path, header, hover, dt, !collapsed), AccentColor);
 
             var style = SubStyle;
             style.normal.textColor = ImGuiRenderUtil.SubTextColor;
@@ -1277,22 +1382,26 @@ namespace AliceInCradleHack.module.modules.client.clickgui
             // Toggleable groups get a capsule switch; mode groups get a cycle capsule.
             if (value is ToggleableValueGroup toggleable)
             {
-                float capsuleW = 34f;
-                labelWidth = Mathf.Max(0f, labelWidth - capsuleW - 6f);
+                float capsuleW = 52f;
+                labelWidth = Mathf.Max(0f, labelWidth - capsuleW - 8f);
                 bool on = toggleable.Enabled;
-                float knob = Anim(_toggleAnim, path, on ? 1f : 0f, dt, 8f);
-                var capsule = new Rect(header.xMax - capsuleW - 4f, y + (GroupHeaderHeight - 16f) / 2f, capsuleW, 16f);
-                ImGuiRenderUtil.DrawToggle(capsule, knob, AccentColor);
+                float knob = ToggleMotion(path, on, dt);
+                var capsule = new Rect(header.xMax - capsuleW - 6f, y, capsuleW, 32f);
+                ImGuiRenderUtil.DrawToggle(capsule, knob, AccentColor,
+                    GlassInteraction("group:toggle:" + path, capsule, hover, dt, enabled: on));
             }
             else if (value.Type == ValueType.ModeGroup)
             {
                 string modeName = GetActiveModeName(value);
                 if (modeName != null)
                 {
-                    float capsuleW = Mathf.Min(90f, Mathf.Max(36f, width * 0.45f));
-                    labelWidth = Mathf.Max(0f, labelWidth - capsuleW - 6f);
-                    var capsule = new Rect(header.xMax - capsuleW - 4f, y + 3f, capsuleW, GroupHeaderHeight - 6f);
-                    ImGuiRenderUtil.DrawRoundedRect(capsule, new Color(1f, 1f, 1f, 0.08f), 6);
+                    float capsuleW = Mathf.Min(110f, Mathf.Max(48f, width * 0.45f));
+                    labelWidth = Mathf.Max(0f, labelWidth - capsuleW - 8f);
+                    var capsule = new Rect(header.xMax - capsuleW - 6f, y + 4f, capsuleW, GroupHeaderHeight - 8f);
+                    bool modeHovered = e != null && capsule.Contains(e.mousePosition);
+                    ImGuiRenderUtil.DrawSurface(capsule, new Color(1f, 1f, 1f, 0.08f), 8,
+                        GlassSurfaceRole.Selector,
+                        GlassInteraction("mode:" + path, capsule, modeHovered ? 1f : 0f, dt), AccentColor);
                     var modeStyle = SubStyle;
                     modeStyle.normal.textColor = AccentColor;
                     modeStyle.alignment = TextAnchor.MiddleCenter;
@@ -1300,8 +1409,8 @@ namespace AliceInCradleHack.module.modules.client.clickgui
                     modeStyle.alignment = TextAnchor.MiddleLeft;
                     if (e != null && e.type == EventType.MouseDown && e.button == 0 && capsule.Contains(e.mousePosition))
                     {
-                        CycleMode(value);
-                        MarkDirty(value);
+                        if (IsPopupFor(value)) ClosePopup();
+                        else OpenPopup(value, capsule, false);
                         e.Use();
                     }
                 }
@@ -1309,13 +1418,13 @@ namespace AliceInCradleHack.module.modules.client.clickgui
 
             style.normal.textColor = ImGuiRenderUtil.SubTextColor;
             string groupLabel = (collapsed ? "> " : "v ") + value.Name;
-            GUI.Label(new Rect(x + 2f, y, labelWidth, GroupHeaderHeight),
+            GUI.Label(new Rect(x + 8f, y, labelWidth, GroupHeaderHeight),
                 Ellipsis(groupLabel, style, labelWidth), style);
 
             if (e != null && e.type == EventType.MouseDown && hovered && e.button == 0)
             {
                 // Clicking the capsule area of toggleable groups toggles instead of collapsing.
-                if (value is ToggleableValueGroup tg && e.mousePosition.x >= header.xMax - 44f)
+                if (value is ToggleableValueGroup tg && e.mousePosition.x >= header.xMax - 56f)
                 {
                     tg.Enabled = !tg.Enabled;
                     MarkDirty(value);
@@ -1364,24 +1473,6 @@ namespace AliceInCradleHack.module.modules.client.clickgui
         }
 
         private static string GetActiveModeName(Value value) => GetActiveMode(value)?.Name;
-
-        private static void CycleMode(Value value)
-        {
-            try
-            {
-                var type = value.GetType();
-                if (type.GetProperty("Modes")?.GetValue(value) is not IEnumerable modes) return;
-                var names = (from object mode in modes select ((Value)mode).Name).ToList();
-                if (names.Count == 0) return;
-                string current = GetActiveModeName(value);
-                int index = names.IndexOf(current);
-                type.GetMethod("SetActiveByName")?.Invoke(value, new object[] { names[(index + 1) % names.Count] });
-            }
-            catch (Exception ex)
-            {
-                Log.Warn($"Failed to cycle mode of '{value.GetPath()}': {ex.Message}");
-            }
-        }
 
         #endregion
 
@@ -1452,6 +1543,22 @@ namespace AliceInCradleHack.module.modules.client.clickgui
             return current;
         }
 
+        private LiquidGlassInteraction GlassInteraction(string key, Rect rect, float hover, float dt,
+            bool selected = false, bool enabled = false, bool focused = false, bool dragging = false)
+        {
+            bool pressed = (hover > 0.01f || dragging) && Input.GetMouseButton(0);
+            float press = Anim(_pressAnim, key, pressed ? 1f : 0f, dt,
+                pressed ? 8.333f : 2.778f);
+            var interaction = LiquidGlassInteraction.Basic(hover, selected, enabled);
+            interaction.Press = press;
+            interaction.Focused = focused;
+            interaction.Dragging = dragging;
+            interaction.GlowCenter = Event.current != null
+                ? Event.current.mousePosition - rect.position
+                : rect.center;
+            return interaction;
+        }
+
         private Color AccentColor =>
             ColorUtility.TryParseHtmlString(WatermarkHudElement.ClientNameColorHex, out var color)
                 ? color
@@ -1491,32 +1598,32 @@ namespace AliceInCradleHack.module.modules.client.clickgui
             alignment = TextAnchor.MiddleLeft,
             richText = true,
             fontStyle = FontStyle.Bold,
-            fontSize = Mathf.Max(8, Mathf.RoundToInt(ImGuiRenderUtil.FontSize + 1f))
+            fontSize = Mathf.Max(8, Mathf.RoundToInt(ImGuiRenderUtil.FontSize + 4f))
         };
 
         private GUIStyle RowStyle => _rowStyle ??= new GUIStyle
         {
             alignment = TextAnchor.MiddleLeft,
-            fontSize = Mathf.Max(8, Mathf.RoundToInt(ImGuiRenderUtil.FontSize))
+            fontSize = Mathf.Max(8, Mathf.RoundToInt(ImGuiRenderUtil.FontSize + 1f))
         };
 
         private GUIStyle SubStyle => _subStyle ??= new GUIStyle
         {
             alignment = TextAnchor.MiddleLeft,
-            fontSize = Mathf.Max(6, Mathf.RoundToInt(ImGuiRenderUtil.SubFontSize))
+            fontSize = Mathf.Max(6, Mathf.RoundToInt(ImGuiRenderUtil.SubFontSize + 1f))
         };
 
         private GUIStyle CategoryStyle => _categoryStyle ??= new GUIStyle
         {
             alignment = TextAnchor.MiddleLeft,
             fontStyle = FontStyle.Bold,
-            fontSize = Mathf.Max(6, Mathf.RoundToInt(ImGuiRenderUtil.SubFontSize - 1f))
+            fontSize = Mathf.Max(6, Mathf.RoundToInt(ImGuiRenderUtil.SubFontSize))
         };
 
         private GUIStyle HintStyle => _hintStyle ??= new GUIStyle
         {
             alignment = TextAnchor.MiddleRight,
-            fontSize = Mathf.Max(6, Mathf.RoundToInt(ImGuiRenderUtil.SubFontSize))
+            fontSize = Mathf.Max(6, Mathf.RoundToInt(ImGuiRenderUtil.SubFontSize + 1f))
         };
 
         private GUIStyle InputStyle
@@ -1526,11 +1633,11 @@ namespace AliceInCradleHack.module.modules.client.clickgui
                 if (_inputStyle == null)
                 {
                     // Clone the shared rounded style so the text field gets a rounded background.
-                    _inputStyle = new GUIStyle(ImGuiRenderUtil.GetRoundedStyle(6))
+                    _inputStyle = new GUIStyle(ImGuiRenderUtil.GetRoundedStyle(8))
                     {
                         alignment = TextAnchor.MiddleLeft,
-                        fontSize = Mathf.Max(6, Mathf.RoundToInt(ImGuiRenderUtil.SubFontSize)),
-                        padding = new RectOffset(6, 6, 0, 0)
+                        fontSize = Mathf.Max(6, Mathf.RoundToInt(ImGuiRenderUtil.SubFontSize + 1f)),
+                        padding = new RectOffset(10, 10, 0, 0)
                     };
                     _inputStyle.focused.background = _inputStyle.normal.background;
                     _inputStyle.focused.textColor = ImGuiRenderUtil.TextColor;

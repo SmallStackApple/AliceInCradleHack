@@ -633,6 +633,7 @@
     <Compile Include="extension\Extension.cs" />
     <Compile Include="extension\ExtensionManager.cs" />
     <Compile Include="features\global\GlobalManager.cs" />
+    <Compile Include="features\global\GlobalSettingsAppearance.cs" />
     <Compile Include="features\global\GlobalSettingsTarget.cs" />
     <Compile Include="Client.cs" />
     <Compile Include="IClientComponent.cs" />
@@ -640,7 +641,13 @@
     <Compile Include="module\Module.cs" />
     <Compile Include="module\ModuleManager.cs" />
     <Compile Include="module\SettingAttributes.cs" />
+    <Compile Include="module\modules\client\glass\GuiAppearance.cs" />
+    <Compile Include="module\modules\client\glass\LiquidGlassCapture.cs" />
+    <Compile Include="module\modules\client\glass\LiquidGlassRenderer.cs" />
+    <Compile Include="module\modules\client\glass\LiquidGlassStyle.cs" />
     <Compile Include="module\modules\client\clickgui\ClickGui.cs" />
+    <Compile Include="module\modules\client\clickgui\ClickGui.Controls.cs" />
+    <Compile Include="module\modules\client\clickgui\ClickGui.Liquid.cs" />
     <Compile Include="module\modules\client\clickgui\ClickGuiBehaviour.cs" />
     <Compile Include="module\modules\client\clickgui\ClickGuiHudElement.cs" />
     <Compile Include="module\modules\client\clickgui\ModuleClickGui.cs" />
@@ -652,7 +659,8 @@
     <Compile Include="module\modules\client\island\ModuleDynamicIsland.cs" />
     <Compile Include="module\modules\client\island\NotificationHudElement.cs" />
     <Compile Include="module\modules\client\island\WatermarkHudElement.cs" />
-    <Compile Include="module\modules\client\ModuleGui.cs" />
+    <Compile Include="module\modules\client\ModuleHud.cs" />
+    <Compile Include="module\modules\client\ModuleHudDesigner.cs" />
     <Compile Include="module\modules\client\ModuleWebUi.cs" />
     <Compile Include="module\modules\client\webui\WebUiApi.cs" />
     <Compile Include="module\modules\client\webui\WebUiPage.cs" />
@@ -683,13 +691,22 @@
     <Compile Include="module\modules\misc\ModuleBAGachaBGM.cs" />
     <Compile Include="module\modules\visual\ModuleMosaicRemove.cs" />
     <Compile Include="module\modules\visual\hypixel\ModuleHypixel.cs" />
-    <Compile Include="module\modules\visual\hypixel\HypixelHud.cs" />
-    <Compile Include="module\modules\visual\targethud\ModuleTargetHud.cs" />
-    <Compile Include="module\modules\visual\targethud\TargetHud.cs" />
+    <Compile Include="hud\HudAlignment.cs" />
+    <Compile Include="hud\HudComponent.cs" />
+    <Compile Include="hud\HudLegacyMigration.cs" />
+    <Compile Include="hud\HudManager.cs" />
+    <Compile Include="hud\HudRenderer.cs" />
+    <Compile Include="hud\components\ClickGuiWindowComponent.cs" />
+    <Compile Include="hud\components\HypixelHudComponent.cs" />
+    <Compile Include="hud\components\TargetHudComponent.cs" />
+    <Compile Include="hud\designer\HudDesigner.cs" />
+    <Compile Include="hud\designer\HudDesignerBehaviour.cs" />
+    <Compile Include="hud\designer\HudSnap.cs" />
     <Compile Include="patch\Patch.cs" />
     <Compile Include="patch\PatchManager.cs" />
     <Compile Include="patch\patches\PatchM2dM2Attackable.cs" />
     <Compile Include="patch\patches\PatchNelSceneGame.cs" />
+    <Compile Include="patch\patches\PatchUrpGrabPass.cs" />
     <Compile Include="patch\patches\PatchXxIN.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="utils\animation\SpringAnimation.cs" />
@@ -697,6 +714,7 @@
     <Compile Include="utils\client\MainFolder.cs" />
     <Compile Include="utils\client\ConsoleHost.cs" />
     <Compile Include="utils\client\DependencyResolver.cs" />
+    <Compile Include="utils\client\GuiInputLock.cs" />
     <Compile Include="utils\client\IntroSplash.cs" />
     <Compile Include="utils\client\Notification.cs" />
     <Compile Include="utils\client\OnGuiRenderer.cs" />
@@ -716,6 +734,8 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="packages.config" />
+    <None Include="resources\shaders\LiquidGlass.shader" />
+    <None Include="resources\shaders\LiquidGlassBlur.shader" />
     <None Include="script\README.md" />
   </ItemGroup>
   <ItemGroup>
@@ -726,6 +746,7 @@
     <EmbeddedResource Include="resources\webui\index.html" />
     <EmbeddedResource Include="resources\audio\Connected_Sky.wav" />
     <EmbeddedResource Include="resources\audio\Theme_338.wav" />
+    <EmbeddedResource Include="resources\shaders\liquidglass.bundle" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
   <Target Name="GenerateGitVersion" BeforeTargets="BeforeCompile">

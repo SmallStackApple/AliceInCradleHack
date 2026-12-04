@@ -1,3 +1,4 @@
+using AliceInCradleHack.config;
 using AliceInCradleHack.utils.client;
 using System;
 using System.Collections.Generic;
@@ -16,13 +17,14 @@ using SdPrivateFontCollection = System.Drawing.Text.PrivateFontCollection;
 using SdStringFormat = System.Drawing.StringFormat;
 using SdTextRenderingHint = System.Drawing.Text.TextRenderingHint;
 
-namespace AliceInCradleHack.module.modules.visual.hypixel
+namespace AliceInCradleHack.hud.components
 {
     /// <summary>
-    /// Fullscreen center overlay that renders Hypixel-style battle HUD text
-    /// (countdown, victory, defeat) using the embedded Minecraft font.
+    /// Hypixel-style battle text (countdown, victory, defeat) rendered with the embedded
+    /// Minecraft font. Battle events are fed by the Hypixel module's Harmony patches;
+    /// this component owns the visual state, timing and drawing.
     /// </summary>
-    public class HypixelHud : OnGuiRenderer<HypixelHud>
+    public class HypixelHudComponent : HudComponent
     {
         private enum Phase
         {
@@ -32,18 +34,15 @@ namespace AliceInCradleHack.module.modules.visual.hypixel
             Defeat
         }
 
-        public static float TitleFontSize = 48f;
-        public static float SubtitleFontSize = 24f;
-        public static float Offset = 0f;
-        public static float CountdownInterval = 1f;
-        public static float ResultDuration = 4f;
+        private const float LineSpacing = 10f;
 
-        private static Phase _phase = Phase.None;
-        private static string _title = "";
-        private static string _subtitle = "";
-        private static Color _titleColor = Color.white;
-        private static Color _subtitleColor = Color.white;
-        private static float _elapsed;
+        private const string PreviewTitle = "VICTORY!";
+        private const string PreviewSubtitle = "You were the last (wo)man standing!";
+
+        public readonly RangedValue<float> TitleFontSize = new(48f, 12f, 200f, "px", "Font size of the main title.");
+        public readonly RangedValue<float> SubtitleFontSize = new(24f, 8f, 120f, "px", "Font size of the subtitle.");
+        public readonly RangedValue<float> CountdownInterval = new(1f, 0.2f, 5f, "s", "Seconds each countdown digit is shown.");
+        public readonly RangedValue<float> ResultDuration = new(4f, 1f, 20f, "s", "Seconds the victory / defeat message stays visible.");
 
         private static readonly Color ColorCountdownTitle = new(1f, 0.333f, 0.333f);
         private static readonly Color ColorCountdownSubtitle = new(1f, 1f, 0.333f);
@@ -51,12 +50,42 @@ namespace AliceInCradleHack.module.modules.visual.hypixel
         private static readonly Color ColorResultSubtitle = new(0.667f, 0.667f, 0.667f);
         private static readonly Color ColorDefeatTitle = new(1f, 0.333f, 0.333f);
 
-        public static void EnsureCreated()
+        private Phase _phase = Phase.None;
+        private string _title = "";
+        private string _subtitle = "";
+        private Color _titleColor = UnityEngine.Color.white;
+        private Color _subtitleColor = UnityEngine.Color.white;
+        private float _elapsed;
+
+        public HypixelHudComponent()
+            : base("HypixelHud", false,
+                new HudAlignment(HudAlignment.AxisX.CenterTranslated, 0f, HudAlignment.AxisY.CenterTranslated, 0f),
+                "Hypixel-style battle text (3-2-1, VICTORY!, YOU DIED!). Also enable the Hypixel module to feed battle events.")
         {
-            EnsureCreated("AliceInCradleHack.HypixelHud");
         }
 
-        public static void Clear()
+        public override bool IsVisible => _phase != Phase.None && ComputeAlpha() > 0f;
+
+        public override bool HasPreview => true;
+
+        public override Vector2 Measure()
+        {
+            // Without an active battle, measure the preview content instead so the
+            // designer frame matches what the preview draws.
+            string title = _phase == Phase.None ? PreviewTitle : _title;
+            string subtitle = _phase == Phase.None ? PreviewSubtitle : _subtitle;
+            if (!MinecraftFontRenderer.IsAvailable)
+                return new Vector2(320f, 90f);
+            var titleEntry = MinecraftFontRenderer.Render(title, TitleFontSize.Get());
+            var subtitleEntry = string.IsNullOrEmpty(subtitle)
+                ? null
+                : MinecraftFontRenderer.Render(subtitle, SubtitleFontSize.Get());
+            float width = Math.Max(titleEntry.Width, subtitleEntry?.Width ?? 0);
+            float height = titleEntry.Height + (subtitleEntry == null ? 0f : LineSpacing + subtitleEntry.Height);
+            return new Vector2(Mathf.Max(1f, width), Mathf.Max(1f, height));
+        }
+
+        public void Clear()
         {
             _phase = Phase.None;
             _title = "";
@@ -64,8 +93,9 @@ namespace AliceInCradleHack.module.modules.visual.hypixel
             _elapsed = 0f;
         }
 
-        public static void OnBattleStart()
+        public void OnBattleStart()
         {
+            if (!Enabled) return;
             _phase = Phase.Countdown;
             _title = "3";
             _subtitle = "Prepare to fight!";
@@ -74,8 +104,9 @@ namespace AliceInCradleHack.module.modules.visual.hypixel
             _elapsed = 0f;
         }
 
-        public static void OnVictory()
+        public void OnVictory()
         {
+            if (!Enabled) return;
             _phase = Phase.Victory;
             _title = "VICTORY!";
             _subtitle = "You were the last (wo)man standing!";
@@ -84,7 +115,7 @@ namespace AliceInCradleHack.module.modules.visual.hypixel
             _elapsed = 0f;
         }
 
-        public static void OnBattleEnd()
+        public void OnBattleEnd()
         {
             if (_phase == Phase.Countdown)
             {
@@ -92,9 +123,9 @@ namespace AliceInCradleHack.module.modules.visual.hypixel
             }
         }
 
-        public static void OnDefeat()
+        public void OnDefeat()
         {
-            if (_phase == Phase.None) return;
+            if (!Enabled || _phase == Phase.None) return;
             _phase = Phase.Defeat;
             _title = "YOU DIED!";
             _subtitle = "You are now a spectator!";
@@ -103,15 +134,15 @@ namespace AliceInCradleHack.module.modules.visual.hypixel
             _elapsed = 0f;
         }
 
-        private void Update()
+        public override void Tick(float dt)
         {
             if (_phase == Phase.None) return;
 
-            _elapsed += Time.unscaledDeltaTime;
+            _elapsed += dt;
 
             if (_phase == Phase.Countdown)
             {
-                int digit = 3 - (int)(_elapsed / Mathf.Max(0.05f, CountdownInterval));
+                int digit = 3 - (int)(_elapsed / Mathf.Max(0.05f, CountdownInterval.Get()));
                 if (digit >= 1)
                 {
                     _title = digit.ToString();
@@ -121,48 +152,51 @@ namespace AliceInCradleHack.module.modules.visual.hypixel
                     _phase = Phase.None;
                 }
             }
-            else if (_elapsed >= ResultDuration)
+            else if (_elapsed >= ResultDuration.Get())
             {
                 _phase = Phase.None;
             }
         }
 
-        protected override void Render()
+        public override void Render(Rect bounds)
         {
             if (_phase == Phase.None) return;
-            Draw();
-        }
-
-        private const float LineSpacing = 10f;
-
-        private static void Draw()
-        {
             float alpha = ComputeAlpha();
             if (alpha <= 0f) return;
+            DrawContent(bounds, _title, _subtitle, _titleColor, _subtitleColor, alpha);
+        }
 
+        /// <summary>Designer preview: the victory title and subtitle at full opacity.</summary>
+        public override void RenderPreview(Rect bounds)
+        {
+            DrawContent(bounds, PreviewTitle, PreviewSubtitle, ColorVictoryTitle, ColorResultSubtitle, 1f);
+        }
+
+        private void DrawContent(Rect bounds, string title, string subtitle, Color titleColor, Color subtitleColor, float alpha)
+        {
             if (!MinecraftFontRenderer.IsAvailable)
             {
-                DrawWithDefaultFont(alpha);
+                DrawWithDefaultFont(bounds, title, subtitle, titleColor, subtitleColor, alpha);
                 return;
             }
 
-            var title = MinecraftFontRenderer.Render(_title, TitleFontSize);
-            var subtitle = string.IsNullOrEmpty(_subtitle) ? null : MinecraftFontRenderer.Render(_subtitle, SubtitleFontSize);
+            var titleEntry = MinecraftFontRenderer.Render(title, TitleFontSize.Get());
+            var subtitleEntry = string.IsNullOrEmpty(subtitle) ? null : MinecraftFontRenderer.Render(subtitle, SubtitleFontSize.Get());
 
-            ComputeCenteredLayout(
-                new Vector2(title.Width, title.Height),
-                subtitle == null ? Vector2.zero : new Vector2(subtitle.Width, subtitle.Height),
+            ComputeCenteredLayout(bounds,
+                new Vector2(titleEntry.Width, titleEntry.Height),
+                subtitleEntry == null ? Vector2.zero : new Vector2(subtitleEntry.Width, subtitleEntry.Height),
                 out var titleRect, out var subtitleRect);
 
             var previous = GUI.color;
 
-            GUI.color = Tinted(_titleColor, alpha);
-            GUI.DrawTexture(titleRect, title.Texture, ScaleMode.StretchToFill, true);
+            GUI.color = Tinted(titleColor, alpha);
+            GUI.DrawTexture(titleRect, titleEntry.Texture, ScaleMode.StretchToFill, true);
 
-            if (subtitle != null)
+            if (subtitleEntry != null)
             {
-                GUI.color = Tinted(_subtitleColor, alpha);
-                GUI.DrawTexture(subtitleRect, subtitle.Texture, ScaleMode.StretchToFill, true);
+                GUI.color = Tinted(subtitleColor, alpha);
+                GUI.DrawTexture(subtitleRect, subtitleEntry.Texture, ScaleMode.StretchToFill, true);
             }
 
             GUI.color = previous;
@@ -177,39 +211,38 @@ namespace AliceInCradleHack.module.modules.visual.hypixel
         /// Fallback path used when the embedded Minecraft font failed to load:
         /// renders with the default IMGUI font instead.
         /// </summary>
-        private static void DrawWithDefaultFont(float alpha)
+        private void DrawWithDefaultFont(Rect bounds, string title, string subtitle, Color titleColor, Color subtitleColor, float alpha)
         {
-            var titleStyle = MakeStyle(null, TitleFontSize, _titleColor);
-            var subtitleStyle = MakeStyle(null, SubtitleFontSize, _subtitleColor);
+            var titleStyle = MakeStyle(null, TitleFontSize.Get(), titleColor);
+            var subtitleStyle = MakeStyle(null, SubtitleFontSize.Get(), subtitleColor);
 
-            var titleSize = titleStyle.CalcSize(new GUIContent(_title));
-            bool hasSubtitle = !string.IsNullOrEmpty(_subtitle);
-            var subtitleSize = hasSubtitle ? subtitleStyle.CalcSize(new GUIContent(_subtitle)) : Vector2.zero;
+            var titleSize = titleStyle.CalcSize(new GUIContent(title));
+            bool hasSubtitle = !string.IsNullOrEmpty(subtitle);
+            var subtitleSize = hasSubtitle ? subtitleStyle.CalcSize(new GUIContent(subtitle)) : Vector2.zero;
 
-            ComputeCenteredLayout(titleSize, subtitleSize, out var titleRect, out var subtitleRect);
+            ComputeCenteredLayout(bounds, titleSize, subtitleSize, out var titleRect, out var subtitleRect);
 
             var previous = GUI.color;
             GUI.color = new Color(1f, 1f, 1f, alpha);
 
-            GUI.Label(titleRect, _title, titleStyle);
+            GUI.Label(titleRect, title, titleStyle);
             if (hasSubtitle)
             {
-                GUI.Label(subtitleRect, _subtitle, subtitleStyle);
+                GUI.Label(subtitleRect, subtitle, subtitleStyle);
             }
 
             GUI.color = previous;
         }
 
         /// <summary>
-        /// Computes the rects of a centered title/subtitle stack anchored slightly
-        /// below the screen center. <paramref name="subtitleRect"/> is <c>default</c>
-        /// when there is no subtitle (pass <see cref="Vector2.zero"/>).
+        /// Computes the rects of a title/subtitle stack centered on the component bounds.
+        /// <paramref name="subtitleRect"/> is <c>default</c> when there is no subtitle.
         /// </summary>
-        private static void ComputeCenteredLayout(Vector2 titleSize, Vector2 subtitleSize, out Rect titleRect, out Rect subtitleRect)
+        private static void ComputeCenteredLayout(Rect bounds, Vector2 titleSize, Vector2 subtitleSize, out Rect titleRect, out Rect subtitleRect)
         {
             bool hasSubtitle = subtitleSize.y > 0f;
-            float centerX = Screen.width * 0.5f;
-            float anchorY = Screen.height * 0.5f + Offset;
+            float centerX = bounds.center.x;
+            float anchorY = bounds.center.y;
             float totalHeight = titleSize.y + (hasSubtitle ? LineSpacing + subtitleSize.y : 0f);
             float titleTop = anchorY - totalHeight * 0.5f;
 
@@ -233,15 +266,15 @@ namespace AliceInCradleHack.module.modules.visual.hypixel
             return style;
         }
 
-        private static float ComputeAlpha()
+        private float ComputeAlpha()
         {
             if (_phase == Phase.Countdown)
             {
-                float digitProgress = (_elapsed % Mathf.Max(0.05f, CountdownInterval)) / Mathf.Max(0.05f, CountdownInterval);
+                float digitProgress = (_elapsed % Mathf.Max(0.05f, CountdownInterval.Get())) / Mathf.Max(0.05f, CountdownInterval.Get());
                 return Mathf.SmoothStep(0f, 1f, digitProgress);
             }
 
-            float remain = ResultDuration - _elapsed;
+            float remain = ResultDuration.Get() - _elapsed;
             if (remain <= 0f) return 0f;
             if (remain <= 0.3f) return remain / 0.3f;
             return Mathf.Clamp01(_elapsed / 0.1f);

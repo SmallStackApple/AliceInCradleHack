@@ -1,6 +1,6 @@
+using AliceInCradleHack.config;
 using AliceInCradleHack.module.modules.client.island;
 using AliceInCradleHack.utils.animation;
-using AliceInCradleHack.utils.client;
 using AliceInCradleHack.utils.combat;
 using m2d;
 using nel;
@@ -8,26 +8,39 @@ using System;
 using UnityEngine;
 using GameNelM2DBase = AliceInCradleHack.utils.game.NelM2DBase;
 
-namespace AliceInCradleHack.module.modules.visual.targethud
+namespace AliceInCradleHack.hud.components
 {
     /// <summary>
-    /// ClickGUI-styled target panel with spring-driven visibility and health animations.
+    /// Target information panel (health, distance) with spring-driven visibility and
+    /// health animations. Enable it via Hud &gt; TargetHud; arrange it in the HUD designer.
     /// </summary>
-    public class TargetHud : OnGuiRenderer<TargetHud>
+    public class TargetHudComponent : HudComponent
     {
-        public static M2Mover Target;
-        public static bool Visible;
-        public static float OffsetX;
-        public static float OffsetY;
+        public enum TargetHudStyle
+        {
+            /// <summary>Full panel: type, name, HP, distance and health bar.</summary>
+            Default,
+            /// <summary>Compact panel: name, HP and health bar only.</summary>
+            Compact
+        }
 
         private const float PanelWidth = 244f;
         private const float PanelHeight = 88f;
+        private const float CompactPanelHeight = 52f;
+
+        public readonly EnumChoiceValue<TargetHudStyle> Style =
+            new(TargetHudStyle.Default, "Layout style of the target panel.");
+        public readonly ColorValue AccentColor =
+            new("#7EE787", "Accent color of the eyebrow, decoration and health bar (hex).");
+        public readonly ColorValue BackgroundColor =
+            new("#060809", "Panel background color (hex).");
 
         private readonly SpringAnimation _visibilityAnim = new(300f, 1f, 24f, 0f);
         private readonly SpringAnimation _contentAnim = new(330f, 1f, 26f, 0f);
         private readonly SpringAnimation _healthAnim = new(280f, 1f, 25f, 0f);
         private readonly SpringAnimation _distanceAnim = new(260f, 1f, 24f, 0f);
 
+        private M2Mover _target;
         private M2Mover _trackedTarget;
         private TargetSnapshot _snapshot;
         private GUIStyle _eyebrowStyle;
@@ -35,17 +48,44 @@ namespace AliceInCradleHack.module.modules.visual.targethud
         private GUIStyle _labelStyle;
         private GUIStyle _valueStyle;
 
-        public static void EnsureCreated()
+        public TargetHudComponent()
+            : base("TargetHud", false,
+                new HudAlignment(HudAlignment.AxisX.CenterTranslated, 0f, HudAlignment.AxisY.Top, 24f),
+                "Shows health and distance information for the current combat target.")
         {
-            EnsureCreated("AliceInCradleHack.TargetHud");
         }
 
-        private void Update()
+        public override bool IsVisible =>
+            _snapshot != null && _visibilityAnim.CurrentValue > 0.001f;
+
+        public override Vector2 Measure() =>
+            new(PanelWidth, Style.Get() == TargetHudStyle.Compact ? CompactPanelHeight : PanelHeight);
+
+        protected override void OnToggled(bool state)
         {
-            float dt = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
-            M2Mover target = Target;
+            base.OnToggled(state);
+            if (state)
+            {
+                CombatManager.TargetChanged += OnTargetChanged;
+                _target = CombatManager.CurrentTarget;
+            }
+            else
+            {
+                CombatManager.TargetChanged -= OnTargetChanged;
+                _target = null;
+            }
+        }
+
+        private void OnTargetChanged(object sender, TargetChangedEventArgs eventArgs)
+        {
+            _target = eventArgs.Target;
+        }
+
+        public override void Tick(float dt)
+        {
+            M2Mover target = _target;
             PRNoel player = GameNelM2DBase.PlayerNoel;
-            bool show = Visible && player != null && TargetSelector.ShouldBeShown(target);
+            bool show = Enabled && player != null && TargetSelector.ShouldBeShown(target);
 
             if (show)
             {
@@ -83,29 +123,55 @@ namespace AliceInCradleHack.module.modules.visual.targethud
             }
         }
 
-        protected override void Render()
+        public override bool HasPreview => true;
+
+        private static readonly TargetSnapshot PreviewSnapshot = new()
         {
-            var snapshot = _snapshot;
-            if (snapshot == null) return;
+            Title = "Example Target",
+            TypeName = "Enemy",
+            HealthText = "320 / 420",
+            HasHealth = true,
+            HealthRatio = 0.75f,
+            Distance = 3.5f
+        };
+
+        public override void Render(Rect bounds)
+        {
+            if (_snapshot == null) return;
 
             float visibility = Mathf.Clamp01(_visibilityAnim.CurrentValue);
             if (visibility <= 0.001f) return;
-            float content = Mathf.Clamp01(_contentAnim.CurrentValue);
-            float contentAlpha = visibility * content;
             EnsureStyles();
+            DrawPanel(bounds, _snapshot, visibility, Mathf.Clamp01(_contentAnim.CurrentValue),
+                _healthAnim.CurrentValue, _distanceAnim.CurrentValue);
+        }
 
-            var panel = new Rect(
-                (Screen.width - PanelWidth) * 0.5f + OffsetX,
-                OffsetY + (1f - visibility) * 14f,
-                PanelWidth,
-                PanelHeight);
+        /// <summary>Designer preview: fully visible panel with example target data.</summary>
+        public override void RenderPreview(Rect bounds)
+        {
+            EnsureStyles();
+            DrawPanel(bounds, PreviewSnapshot, 1f, 1f, PreviewSnapshot.HealthRatio, PreviewSnapshot.Distance);
+        }
 
-            Color accent = AccentColor;
+        private void DrawPanel(Rect bounds, TargetSnapshot snapshot, float visibility, float content,
+            float health, float distance)
+        {
+            float contentAlpha = visibility * content;
+            var panel = new Rect(bounds.x, bounds.y + (1f - visibility) * 14f, bounds.width, bounds.height);
+
+            Color accent = ParseColor(AccentColor.Get(), new Color(0.49f, 0.91f, 0.53f));
+            Color background = ParseColor(BackgroundColor.Get(), new Color(0.025f, 0.03f, 0.035f));
             ImGuiRenderUtil.DrawRoundedRect(new Rect(panel.x - 1f, panel.y - 1f,
                 panel.width + 2f, panel.height + 2f), new Color(1f, 1f, 1f, 0.09f * visibility), 10);
-            ImGuiRenderUtil.DrawRoundedRect(panel, new Color(0.025f, 0.03f, 0.035f, 0.92f * visibility), 9);
+            ImGuiRenderUtil.DrawRoundedRect(panel, WithAlpha(background, 0.92f * visibility), 9);
             ImGuiRenderUtil.DrawRoundedRect(new Rect(panel.x + 10f, panel.y + 10f, 3f, 17f),
                 WithAlpha(accent, 0.95f * contentAlpha), 2);
+
+            if (Style.Get() == TargetHudStyle.Compact)
+            {
+                RenderCompact(panel, snapshot, accent, contentAlpha, health);
+                return;
+            }
 
             DrawLabel(_eyebrowStyle, new Rect(panel.x + 19f, panel.y + 7f, 90f, 14f),
                 snapshot.TypeName.ToUpperInvariant(), WithAlpha(accent, contentAlpha));
@@ -119,15 +185,30 @@ namespace AliceInCradleHack.module.modules.visual.targethud
             DrawLabel(_labelStyle, new Rect(panel.xMax - 116f, panel.y + 46f, 62f, 18f),
                 "DIST", WithAlpha(ImGuiRenderUtil.SubTextColor, contentAlpha));
             DrawLabel(_valueStyle, new Rect(panel.xMax - 58f, panel.y + 46f, 46f, 18f),
-                _distanceAnim.CurrentValue.ToString("0.00"), WithAlpha(ImGuiRenderUtil.TextColor, contentAlpha));
+                distance.ToString("0.00"), WithAlpha(ImGuiRenderUtil.TextColor, contentAlpha));
 
-            var track = new Rect(panel.x + 12f, panel.y + 72f, panel.width - 24f, 6f);
+            DrawHealthBar(panel, new Rect(panel.x + 12f, panel.y + 72f, panel.width - 24f, 6f),
+                snapshot, accent, contentAlpha, health);
+        }
+
+        private void RenderCompact(Rect panel, TargetSnapshot snapshot, Color accent, float contentAlpha, float health)
+        {
+            DrawLabel(_titleStyle, new Rect(panel.x + 19f, panel.y + 6f, panel.width - 128f, 22f),
+                snapshot.Title, WithAlpha(ImGuiRenderUtil.TextColor, contentAlpha));
+            DrawLabel(_valueStyle, new Rect(panel.xMax - 104f, panel.y + 8f, 92f, 18f),
+                snapshot.HealthText, WithAlpha(ImGuiRenderUtil.TextColor, contentAlpha));
+            DrawHealthBar(panel, new Rect(panel.x + 12f, panel.y + panel.height - 16f, panel.width - 24f, 6f),
+                snapshot, accent, contentAlpha, health);
+        }
+
+        private void DrawHealthBar(Rect panel, Rect track, TargetSnapshot snapshot, Color accent, float contentAlpha, float health)
+        {
             ImGuiRenderUtil.DrawRoundedRect(track, new Color(1f, 1f, 1f, 0.09f * contentAlpha), 3);
-            float ratio = snapshot.HasHealth ? Mathf.Clamp01(_healthAnim.CurrentValue) : 0f;
+            float ratio = snapshot.HasHealth ? Mathf.Clamp01(health) : 0f;
             if (ratio > 0.001f)
             {
                 var fill = new Rect(track.x, track.y, track.width * ratio, track.height);
-                Color healthColor = Color.Lerp(new Color(0.92f, 0.25f, 0.25f), accent, ratio);
+                Color healthColor = UnityEngine.Color.Lerp(new Color(0.92f, 0.25f, 0.25f), accent, ratio);
                 ImGuiRenderUtil.DrawRoundedRect(fill, WithAlpha(healthColor, contentAlpha), 3);
             }
         }
@@ -176,15 +257,13 @@ namespace AliceInCradleHack.module.modules.visual.targethud
             GUI.Label(rect, text, style);
         }
 
+        private static Color ParseColor(string hex, Color fallback) =>
+            ColorUtility.TryParseHtmlString(hex, out var color) ? color : fallback;
+
         private static Color WithAlpha(Color color, float alpha)
         {
             return new Color(color.r, color.g, color.b, Mathf.Clamp01(alpha));
         }
-
-        private static Color AccentColor =>
-            ColorUtility.TryParseHtmlString(WatermarkHudElement.ClientNameColorHex, out var color)
-                ? color
-                : new Color(0.49f, 0.91f, 0.53f);
 
         private sealed class TargetSnapshot
         {

@@ -159,7 +159,13 @@ namespace AliceInCradleHack.module.modules.client.island
             }
 
             GUI.BeginGroup(islandRect);
-            _activeElement.Render(0f, 0f, islandWidth, islandHeight, progress);
+            float contentProgress = progress * progress * (3f - 2f * progress);
+            if (_outgoingElement != null && progress < 1f &&
+                _outgoingElement is not clickgui.ClickGuiHudElement)
+            {
+                _outgoingElement.Render(0f, 0f, islandWidth, islandHeight, 1f - contentProgress);
+            }
+            _activeElement.Render(0f, 0f, islandWidth, islandHeight, contentProgress);
             GUI.EndGroup();
 
             if (progress >= 1f)

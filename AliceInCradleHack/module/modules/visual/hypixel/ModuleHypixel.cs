@@ -1,4 +1,5 @@
-using AliceInCradleHack.config;
+using AliceInCradleHack.hud;
+using AliceInCradleHack.hud.components;
 using HarmonyLib;
 using m2d;
 using nel;
@@ -6,38 +7,21 @@ using nel;
 namespace AliceInCradleHack.module.modules.visual.hypixel
 {
     /// <summary>
-    /// Displays Hypixel-style battle HUD text (countdown, victory, defeat)
-    /// centered on the screen using the Minecraft font.
+    /// Feeds battle events (summoner start/end, game over) to the HypixelHud component
+    /// via Harmony patches. The visual state, timing and settings live in
+    /// <see cref="HypixelHudComponent"/> (Hud &gt; HypixelHud); both this module and the
+    /// component must be enabled for the battle text to appear.
     /// </summary>
     public class ModuleHypixel : Module
     {
-        public ModuleHypixel() : base("Hypixel", "Shows Hypixel-style battle text (3-2-1, VICTORY!, YOU DIED!) in the center of the screen.", "Visual")
+        public ModuleHypixel() : base("Hypixel", "Shows Hypixel-style battle text (3-2-1, VICTORY!, YOU DIED!). Configure it under Hud > HypixelHud.", "Visual")
         {
         }
 
         private readonly Harmony _harmony = new("aliceincradlehack.modules.visual.hypixel");
 
-        public readonly RangedValue<float> TitleFontSize = new(48f, 12f, 200f, "px", "Font size of the main title.");
-        public readonly RangedValue<float> SubtitleFontSize = new(24f, 8f, 120f, "px", "Font size of the subtitle.");
-        public readonly RangedValue<float> Offset = new(0f, -600f, 600f, "px", "Vertical offset of the HUD from the screen center (positive moves down).");
-        public readonly RangedValue<float> CountdownInterval = new(1f, 0.2f, 5f, "s", "Seconds each countdown digit is shown.");
-        public readonly RangedValue<float> ResultDuration = new(4f, 1f, 20f, "s", "Seconds the victory / defeat message stays visible.");
-
-        public override void Initialize()
-        {
-            TitleFontSize.OnChanged(_ => ApplySettings());
-            SubtitleFontSize.OnChanged(_ => ApplySettings());
-            Offset.OnChanged(_ => ApplySettings());
-            CountdownInterval.OnChanged(_ => ApplySettings());
-            ResultDuration.OnChanged(_ => ApplySettings());
-
-            ApplySettings();
-        }
-
         public override void Enable()
         {
-            HypixelHud.EnsureCreated();
-
             _harmony.Patch(
                 original: AccessTools.Method(typeof(M2LpSummon), nameof(M2LpSummon.openSummoner), new[] { typeof(M2Mover), typeof(IM2ManaWeedHitable), typeof(bool) }),
                 prefix: new HarmonyMethod(typeof(ModuleHypixel), nameof(OpenSummonerPrefix))
@@ -55,38 +39,31 @@ namespace AliceInCradleHack.module.modules.visual.hypixel
         public override void Disable()
         {
             _harmony.UnpatchAll(_harmony.Id);
-            HypixelHud.Clear();
-        }
-
-        private void ApplySettings()
-        {
-            HypixelHud.TitleFontSize = TitleFontSize.Get();
-            HypixelHud.SubtitleFontSize = SubtitleFontSize.Get();
-            HypixelHud.Offset = Offset.Get();
-            HypixelHud.CountdownInterval = CountdownInterval.Get();
-            HypixelHud.ResultDuration = ResultDuration.Get();
+            HudManager.Get<HypixelHudComponent>()?.Clear();
         }
 
         private static void OpenSummonerPrefix()
         {
-            HypixelHud.OnBattleStart();
+            HudManager.Get<HypixelHudComponent>()?.OnBattleStart();
         }
 
         private static void CloseSummonerPostfix(bool defeated)
         {
+            var component = HudManager.Get<HypixelHudComponent>();
+            if (component == null) return;
             if (defeated)
             {
-                HypixelHud.OnVictory();
+                component.OnVictory();
             }
             else
             {
-                HypixelHud.OnBattleEnd();
+                component.OnBattleEnd();
             }
         }
 
         private static void GameOverPrefix()
         {
-            HypixelHud.OnDefeat();
+            HudManager.Get<HypixelHudComponent>()?.OnDefeat();
         }
     }
 }

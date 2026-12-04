@@ -14,6 +14,8 @@ namespace AliceInCradleHack.module.modules.client.island
         private static string _currentTitle;
         private static string _currentSubtitle;
         private static long _currentDeadline;
+        private static string _lastTitle;
+        private static string _lastSubtitle;
 
         public static void Push(string message)
         {
@@ -27,6 +29,8 @@ namespace AliceInCradleHack.module.modules.client.island
             {
                 _currentTitle = title;
                 _currentSubtitle = subtitle;
+                _lastTitle = title;
+                _lastSubtitle = subtitle;
                 _currentDeadline = _clock.ElapsedMilliseconds + DurationMs;
             }
         }
@@ -64,8 +68,22 @@ namespace AliceInCradleHack.module.modules.client.island
         public override void Render(float x, float y, float width, float height, float alpha)
         {
             var current = Current();
-            if (current == null) return;
-            ImGuiRenderUtil.DrawSegment(new Rect(x, y, width, height), current.Value.Title, current.Value.Subtitle, alpha);
+            string title;
+            string subtitle;
+            if (current.HasValue)
+            {
+                title = current.Value.Title;
+                subtitle = current.Value.Subtitle;
+            }
+            else
+            {
+                // DynamicIsland renders its outgoing element during the morph. Retaining only
+                // the last snapshot lets that existing content fade without changing layout.
+                title = _lastTitle;
+                subtitle = _lastSubtitle;
+            }
+            if (string.IsNullOrEmpty(title)) return;
+            ImGuiRenderUtil.DrawSegment(new Rect(x, y, width, height), title, subtitle, alpha);
         }
     }
 }
