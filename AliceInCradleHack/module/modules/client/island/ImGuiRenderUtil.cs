@@ -10,7 +10,7 @@ namespace AliceInCradleHack.module.modules.client.island
 
         private static Color _backgroundColor = Color.black;
         private static Color _textColor = Color.white;
-        private static Color _subTextColor = new Color(0.75f, 0.75f, 0.75f);
+        private static Color _subTextColor = new Color(0.9f, 0.92f, 0.95f);
         private static float _islandHover;
         private static float _islandPress;
         private static float _lastIslandFrame;
@@ -23,13 +23,17 @@ namespace AliceInCradleHack.module.modules.client.island
 
         public static Color TextColor
         {
-            get => GuiAppearance.IsLight ? new Color(0.10f, 0.11f, 0.13f) : _textColor;
+            get => GuiAppearance.IsLight
+                ? GuiAppearance.UsesTransparentGlassText ? new Color(0.97f, 0.98f, 1f) : new Color(0.10f, 0.11f, 0.13f)
+                : _textColor;
             set => _textColor = value;
         }
 
         public static Color SubTextColor
         {
-            get => GuiAppearance.IsLight ? new Color(0.34f, 0.36f, 0.40f) : _subTextColor;
+            get => GuiAppearance.IsLight
+                ? GuiAppearance.UsesTransparentGlassText ? new Color(0.84f, 0.88f, 0.93f) : new Color(0.25f, 0.27f, 0.31f)
+                : GuiAppearance.UsesTransparentGlassText ? Color.Lerp(_subTextColor, Color.white, 0.35f) : _subTextColor;
             set => _subTextColor = value;
         }
 

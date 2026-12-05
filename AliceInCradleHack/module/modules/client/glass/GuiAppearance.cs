@@ -100,6 +100,13 @@ namespace AliceInCradleHack.module.modules.client.glass
         public static bool IsLight => Theme == GuiAppearanceTheme.Light;
 
         /// <summary>
+        /// Transparent glass exposes the busy game scene beneath the GUI, so light-theme ink
+        /// needs to switch to a bright foreground until the user adds enough surface fill.
+        /// </summary>
+        public static bool UsesTransparentGlassText =>
+            Style == GuiAppearanceStyle.LiquidGlass && FillOpacity < 0.25f;
+
+        /// <summary>
         /// The renderer may be unavailable while its shader bundle is not installed. In that case
         /// every drawing entry point deliberately falls back to the original Classic implementation.
         /// </summary>
