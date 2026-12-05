@@ -72,18 +72,45 @@ distributed with the build output.
 
 ## 2. Design References and Derived Code
 
-### LiquidBounce (config system and movement modules)
+### LiquidBounce (config system, movement modules and HUD editor)
 
 The configuration system under [`AliceInCradleHack/config`](AliceInCradleHack/config)
 — including the `ConfigSystem` registry and the `Value` mechanism (typed values, change
-interception/notification, immutable/hidden flags, JSON serialization) — and the designs of
-the Speed and NoPush movement modules are adapted from
-**LiquidBounce** (https://github.com/CCBlueX/LiquidBounce).
+interception/notification, immutable/hidden flags, JSON serialization) — the designs of
+the Speed and NoPush movement modules, and the HUD editor design under
+[`AliceInCradleHack/hud`](AliceInCradleHack/hud) — the screen-anchor/offset alignment
+model, component registry, 3x3 drag zones, magnetic/grid snapping and wheel scaling —
+are adapted from **LiquidBounce** (https://github.com/CCBlueX/LiquidBounce). The C#
+implementation of the HUD editor is an independent reimplementation for Unity IMGUI.
 
 - License: GNU General Public License v3.0
 - Copyright (c) CCBlueX
 - LiquidBounce is licensed under GPL-3.0, the same license as this project (see
   [LICENSE](LICENSE)); the two are therefore fully compatible.
+
+### FlClash / prism_ui (Liquid Glass GUI and shaders)
+
+The Liquid Glass appearance used by the ClickGui and HUD rendering — including the optical
+style definitions and the Unity renderer/capture under
+[`AliceInCradleHack/module/modules/client/glass`](AliceInCradleHack/module/modules/client/glass),
+the navigation-dock motion and liquid layout under
+[`AliceInCradleHack/module/modules/client/clickgui`](AliceInCradleHack/module/modules/client/clickgui)
+(notably `ClickGui.Liquid.cs` and `ClickGui.Controls.cs`), the FlClash/M3 toggle geometry
+in [`AliceInCradleHack/module/modules/client/island/ImGuiRenderUtil.cs`](AliceInCradleHack/module/modules/client/island/ImGuiRenderUtil.cs),
+and the Unity port of the liquid glass shader
+[`AliceInCradleHack/resources/shaders/LiquidGlass.shader`](AliceInCradleHack/resources/shaders/LiquidGlass.shader)
+— is adapted from **FlClash** (https://github.com/chen08209/FlClash) and its **prism_ui**
+UI library (https://github.com/chen08209/prism_ui), in particular `LiquidGlassStyle`,
+`navigation_dock.dart`, `goo.dart`, `liquid_glass.dart` and `shaders/liquid_glass.frag`.
+
+- License: GNU General Public License v3.0
+- Copyright (c) chen08209 and the FlClash / prism_ui contributors
+- FlClash and prism_ui are licensed under GPL-3.0, the same license as this project (see
+  [LICENSE](LICENSE)); the two are therefore fully compatible.
+- The embedded [`liquidglass.bundle`](AliceInCradleHack/resources/shaders/liquidglass.bundle)
+  is generated from the shader sources in this repository by
+  [`tools/LiquidGlassShader/Build.ps1`](tools/LiquidGlassShader/Build.ps1); the complete
+  corresponding source remains available and can rebuild the bundle.
 
 ### OpenZen (DynamicIsland and IntroSplash)
 

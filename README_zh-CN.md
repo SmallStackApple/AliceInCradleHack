@@ -123,7 +123,8 @@ public class MyExtension : Extension
 
 - **Lib.Harmony**、**DiscordRichPresence**、**Newtonsoft.Json**、**dnlib**（MIT）、**MoonSharp**（类 BSD）、**NAudio**（Ms-PL）以及微软 **System.\*** 包（MIT，.NET Foundation）——完整清单及各方的版权声明与许可证全文见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)（英文）与 [licenses/](licenses/) 目录；
 - [Injector](Injector/) 注入器项目（本仓库内置的图形注入器）以 MIT 许可证分发（见 [Injector/LICENSE](Injector/LICENSE)），其 `Injector/Core` 下的注入引擎改编自 **SharpMonoInjector**（MIT © warbler / wh0am1）；
-- 配置系统（`config/`，含 `Value` 机制）改编自 **LiquidBounce**（GPL-3.0 © CCBlueX）；
+- 配置系统（`config/`，含 `Value` 机制）与 `hud/` 下的 HUD 编辑器设计（锚点、拖拽区域、吸附与缩放）改编自 **LiquidBounce**（GPL-3.0 © CCBlueX）；
+- LiquidGlass 外观、ClickGui 导航栏与液态玻璃着色器改编自 **FlClash** / **prism_ui**（GPL-3.0 © chen08209）；
 - DynamicIsland HUD 组件与 IntroSplash 开场动画基于 **OpenZen** 的代码，其原始字节码未授予任何许可（上游仓库声明仅供研究与学习使用）；权利人可提 Issue 要求下架或重新授权——虽然，借用上游的原话，提了也不会搭理你；
 - `GameDLL/Managed` 下的程序集为 **Alice In Cradle** 游戏未经修改的原版文件，版权归 NanameHacha / ひなゆあ 所有，依据游戏官方《程序分享限制条例》以非营利方式分享并注明作者及官方渠道（https://cn.aliceincradle.dev），仅作编译期引用、不随构建产物分发；
 - 内嵌的 Minecraft 风格字体字形 © Mojang Studios / Microsoft；

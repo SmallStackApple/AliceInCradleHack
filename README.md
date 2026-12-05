@@ -134,7 +134,8 @@ It uses, references, or bundles third-party software and assets, including (but 
 
 - **Lib.Harmony**, **DiscordRichPresence**, **Newtonsoft.Json**, **dnlib** (MIT), **MoonSharp** (BSD-like), **NAudio** (Ms-PL), and Microsoft **System.\*** packages (MIT, .NET Foundation) — see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for the full list with copyright holders and license texts in [licenses/](licenses/).
 - The [Injector](Injector/) project (GUI injector bundled with this repository) is distributed under the MIT License (see [Injector/LICENSE](Injector/LICENSE)); its injection engine under `Injector/Core` is derived from **SharpMonoInjector** (MIT © warbler / wh0am1).
-- The configuration system under `config/` (including the `Value` mechanism) is adapted from **LiquidBounce** (GPL-3.0 © CCBlueX).
+- The configuration system under `config/` (including the `Value` mechanism) and the HUD editor design under `hud/` (anchors, drag zones, snapping and scaling) are adapted from **LiquidBounce** (GPL-3.0 © CCBlueX).
+- The Liquid Glass appearance, ClickGui navigation dock and liquid-glass shaders are adapted from **FlClash** / **prism_ui** (GPL-3.0 © chen08209).
 - The DynamicIsland HUD components and the IntroSplash screen are based on code originating from **OpenZen**, whose original bytecode grants no license (research/study use only per the upstream repository); rights holders may open an issue to request removal — though, to borrow the upstream's own words, filing one won't get you a response anyway.
 - Game assemblies under `GameDLL/Managed` are unmodified files of **Alice In Cradle** © NanameHacha / hinayua, shared non-commercially with author attribution per the game's official program-sharing terms; they are used only as compile-time references and are not shipped in build outputs.
 - The embedded Minecraft-style font glyphs are © Mojang Studios / Microsoft.
