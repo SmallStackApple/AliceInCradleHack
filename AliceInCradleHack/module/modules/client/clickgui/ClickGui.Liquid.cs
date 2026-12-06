@@ -29,6 +29,7 @@ namespace AliceInCradleHack.module.modules.client.clickgui
         private readonly SpringAnimation _dockJelly = new(100f, 1f, 8f, 0f);
         private readonly SpringAnimation _dockHover = new(584f, 1f, 39.63f, 0f);
         private readonly List<SpringAnimation> _dockParallax = new();
+        private readonly Dictionary<string, SpringAnimation> _liquidCardHoverSprings = new();
         private bool _dockInitialized;
         private bool _dockDragging;
         private bool _dockDropLift;
@@ -485,13 +486,47 @@ namespace AliceInCradleHack.module.modules.client.clickgui
                     float cardWidth = columns > 1
                         ? (contentWidth - LiquidCardSpacing * (columns - 1)) / columns
                         : contentWidth;
+                    var cardHover = new float[modules.Count];
+                    var cardRects = new Rect[modules.Count];
                     for (int i = 0; i < modules.Count; i++)
                     {
                         int column = i % columns;
                         int row = i / columns;
-                        DrawLiquidModuleCard(new Rect(column * (cardWidth + LiquidCardSpacing),
-                            row * (LiquidCardHeight + LiquidCardSpacing), cardWidth, LiquidCardHeight),
-                            modules[i], query.Length > 0, dt);
+                        var baseRect = new Rect(column * (cardWidth + LiquidCardSpacing),
+                            row * (LiquidCardHeight + LiquidCardSpacing), cardWidth, LiquidCardHeight);
+                        cardRects[i] = baseRect;
+                        var e = Event.current;
+                        bool hovered = !_listInputBlocked && e != null && baseRect.Contains(e.mousePosition);
+                        string key = modules[i].Name;
+                        if (!_liquidCardHoverSprings.TryGetValue(key, out var spring))
+                        {
+                            spring = new SpringAnimation(420f, 1f, 24f, 0f);
+                            _liquidCardHoverSprings[key] = spring;
+                        }
+                        spring.TargetValue = hovered ? 1f : 0f;
+                        if (e != null && e.type == EventType.Repaint) spring.Update(dt);
+                        cardHover[i] = spring.CurrentValue;
+                    }
+                    for (int i = 0; i < modules.Count; i++)
+                    {
+                        int column = i % columns;
+                        int row = i / columns;
+                        float pushX = 0f;
+                        float pushY = 0f;
+                        for (int j = 0; j < modules.Count; j++)
+                        {
+                            if (i == j || cardHover[j] <= 0.001f) continue;
+                            int otherColumn = j % columns;
+                            int otherRow = j / columns;
+                            if (otherRow == row && otherColumn != column)
+                                pushX += Mathf.Sign(column - otherColumn) * 5f * cardHover[j];
+                            if (otherColumn == column && otherRow != row)
+                                pushY += Mathf.Sign(row - otherRow) * 5f * cardHover[j];
+                        }
+                        var shifted = cardRects[i];
+                        shifted.x += pushX;
+                        shifted.y += pushY;
+                        DrawLiquidModuleCard(shifted, modules[i], query.Length > 0, dt, cardHover[i]);
                     }
                     GUI.EndGroup();
                     if (modules.Count == 0)
@@ -518,31 +553,34 @@ namespace AliceInCradleHack.module.modules.client.clickgui
             }
         }
 
-        private void DrawLiquidModuleCard(Rect rect, Module module, bool searching, float dt)
+        private void DrawLiquidModuleCard(Rect rect, Module module, bool searching, float dt, float hover)
         {
             var e = Event.current;
             bool hovered = !_listInputBlocked && e != null && rect.Contains(e.mousePosition);
-            float hover = Anim(_hoverAnim, "liquid:m:" + module.Name, hovered ? 1f : 0f, dt, 8f);
             if (hovered) _hoveredModule = module;
+            float scale = 1f + Mathf.Clamp(hover, 0f, 1.15f) * 0.045f;
+            float width = rect.width * scale;
+            float height = rect.height * scale;
+            var card = new Rect(rect.center.x - width * 0.5f, rect.center.y - height * 0.5f, width, height);
             bool settingsOpen = _settingsModule == module;
-            var interaction = GlassInteraction("liquid:module:" + module.Name, rect, hover, dt,
+            var interaction = GlassInteraction("liquid:module:" + module.Name, card, Mathf.Clamp01(hover), dt,
                 settingsOpen, module.IsEnabled);
-            ImGuiRenderUtil.DrawSurface(rect,
+            ImGuiRenderUtil.DrawSurface(card,
                 new Color(1f, 1f, 1f, (settingsOpen ? 0.16f : 0.08f) + hover * 0.05f),
                 16, GlassSurfaceRole.Module, interaction, AccentColor);
 
             if (module.IsEnabled)
-                ImGuiRenderUtil.DrawRoundedRect(new Rect(rect.x + 14f, rect.y + 12f, 3f, 20f), AccentColor, 2);
+                ImGuiRenderUtil.DrawRoundedRect(new Rect(card.x + 14f, card.y + 12f, 3f, 20f), AccentColor, 2);
             var title = RowStyle;
             title.normal.textColor = module.IsEnabled || hovered
                 ? ImGuiRenderUtil.TextColor
                 : ImGuiRenderUtil.SubTextColor;
             title.fontStyle = module.IsEnabled ? FontStyle.Bold : FontStyle.Normal;
-            float titleWidth = Mathf.Max(0f, rect.width - 100f);
-            GUI.Label(new Rect(rect.x + 24f, rect.y + 6f, titleWidth, 30f),
+            float titleWidth = Mathf.Max(0f, card.width - 100f);
+            GUI.Label(new Rect(card.x + 24f, card.y + 6f, titleWidth, 30f),
                 Ellipsis(module.Name, title, titleWidth), title);
 
-            var capsule = new Rect(rect.xMax - 66f, rect.y + 10f, 52f, 32f);
+            var capsule = new Rect(card.xMax - 66f, card.y + 10f, 52f, 32f);
             float toggle = ToggleMotion("module:" + module.Name, module.IsEnabled, dt);
             var toggleInteraction = GlassInteraction("liquid:toggle:" + module.Name, capsule,
                 hovered ? 1f : 0f, dt, enabled: module.IsEnabled);
@@ -550,12 +588,13 @@ namespace AliceInCradleHack.module.modules.client.clickgui
 
             var description = SubStyle;
             description.normal.textColor = ImGuiRenderUtil.SubTextColor;
-            float textWidth = Mathf.Max(0f, rect.width - 38f);
+            float textWidth = Mathf.Max(0f, card.width - 38f);
             string secondary = searching ? module.Category + "  ·  " + module.Description : module.Description;
-            GUI.Label(new Rect(rect.x + 18f, rect.y + 42f, textWidth, 28f),
+            GUI.Label(new Rect(card.x + 18f, card.y + 42f, textWidth, 28f),
                 Ellipsis(secondary, description, textWidth), description);
 
-            if (!hovered || e == null || e.type != EventType.MouseDown) return;
+            if (e == null) return;
+            if (!hovered || e.type != EventType.MouseDown) return;
             if (e.button == 0) ModuleManager.Instance.ToggleModule(module.Name);
             else if (e.button == 1)
             {
