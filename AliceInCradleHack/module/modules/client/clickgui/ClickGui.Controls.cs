@@ -55,6 +55,7 @@ namespace AliceInCradleHack.module.modules.client.clickgui
             string[] choices = multi ? GetMultiChoices(value) : GetEnumChoices(value);
             if (choices.Length == 0) return;
 
+            CancelPointerCapture();
             DismissPopupNow();
             var anchor = GUIUtility.GUIToScreenRect(localAnchor);
             float width = multi ? 220f : 160f;
@@ -201,46 +202,59 @@ namespace AliceInCradleHack.module.modules.client.clickgui
                 popupRect.x + (e.mousePosition.x - visual.x) * popupRect.width / visual.width,
                 popupRect.y + (e.mousePosition.y - visual.y) * popupRect.height / visual.height);
             bool inside = visual.Contains(e.mousePosition);
-            if (e.type == EventType.ScrollWheel && inside)
+            if (e.type == EventType.ScrollWheel)
             {
-                float viewport = PopupOptionsViewportHeight;
-                float max = Mathf.Max(0f, choices.Length * PopupRowHeight - viewport);
-                _popupScroll = Mathf.Clamp(_popupScroll + e.delta.y * PopupRowHeight, 0f, max);
-                e.Use();
-                return true;
-            }
-
-            if (e.type != EventType.MouseDown) return false;
-            if (!inside)
-            {
-                ClosePopup();
-                e.Use();
-                return true;
-            }
-
-            if (e.button == 0)
-            {
-                if (_popupMulti && PopupClearGuiRect.Contains(pointer))
+                if (inside)
                 {
-                    ClearMultiChoice(_popupValue);
-                    MarkDirty(_popupValue);
+                    float viewport = PopupOptionsViewportHeight;
+                    float max = Mathf.Max(0f, choices.Length * PopupRowHeight - viewport);
+                    _popupScroll = Mathf.Clamp(_popupScroll + e.delta.y * PopupRowHeight, 0f, max);
                 }
-                else
+                e.Use();
+                return true;
+            }
+
+            if (e.type == EventType.MouseDrag || e.type == EventType.MouseUp)
+            {
+                e.Use();
+                return true;
+            }
+
+            if (e.type == EventType.MouseDown)
+            {
+                if (!inside)
                 {
-                    float localY = pointer.y - popupRect.y - PopupPadding + _popupScroll;
-                    int index = Mathf.FloorToInt(localY / PopupRowHeight);
-                    if (index >= 0 && index < choices.Length &&
-                        pointer.x >= popupRect.x + PopupPadding && pointer.x < popupRect.xMax - PopupPadding &&
-                        pointer.y >= popupRect.y + PopupPadding &&
-                        pointer.y < popupRect.y + PopupPadding + PopupOptionsViewportHeight)
+                    ClosePopup();
+                    e.Use();
+                    return true;
+                }
+
+                if (e.button == 0)
+                {
+                    if (_popupMulti && PopupClearGuiRect.Contains(pointer))
                     {
-                        _popupHighlight = index;
-                        ActivatePopupChoice(index);
+                        ClearMultiChoice(_popupValue);
+                        MarkDirty(_popupValue);
+                    }
+                    else
+                    {
+                        float localY = pointer.y - popupRect.y - PopupPadding + _popupScroll;
+                        int index = Mathf.FloorToInt(localY / PopupRowHeight);
+                        if (index >= 0 && index < choices.Length &&
+                            pointer.x >= popupRect.x + PopupPadding && pointer.x < popupRect.xMax - PopupPadding &&
+                            pointer.y >= popupRect.y + PopupPadding &&
+                            pointer.y < popupRect.y + PopupPadding + PopupOptionsViewportHeight)
+                        {
+                            _popupHighlight = index;
+                            ActivatePopupChoice(index);
+                        }
                     }
                 }
+                e.Use();
+                return true;
             }
-            e.Use();
-            return true;
+
+            return false;
         }
 
         private float PopupOptionsViewportHeight => Mathf.Max(0f,
@@ -501,7 +515,7 @@ namespace AliceInCradleHack.module.modules.client.clickgui
                 rect.y + inset, cell, rect.height - inset * 2f);
 
             var e = Event.current;
-            bool hovered = e != null && rect.Contains(e.mousePosition);
+            bool hovered = _settingsPointerInsideViewport && e != null && rect.Contains(e.mousePosition);
             float hover = Anim(_hoverAnim, "segment:" + path, hovered ? 1f : 0f, dt, 10f);
             ImGuiRenderUtil.DrawSurface(rect, new Color(1f, 1f, 1f, 0.055f), 11,
                 GlassSurfaceRole.Selector, GlassInteraction("segment:track:" + path, rect, hover, dt), AccentColor);
@@ -512,7 +526,7 @@ namespace AliceInCradleHack.module.modules.client.clickgui
             for (int i = 0; i < choices.Length; i++)
             {
                 var item = new Rect(rect.x + inset + i * cell, rect.y, cell, rect.height);
-                bool itemHovered = e != null && item.Contains(e.mousePosition);
+                bool itemHovered = _settingsPointerInsideViewport && e != null && item.Contains(e.mousePosition);
                 var style = SubStyle;
                 style.alignment = TextAnchor.MiddleCenter;
                 float labelBlend = Mathf.Lerp(motion.LabelFrom[i], i == selected ? 1f : 0f,
@@ -530,18 +544,22 @@ namespace AliceInCradleHack.module.modules.client.clickgui
             if (e == null) return;
             if (e.type == EventType.MouseDown && e.button == 0 && hovered)
             {
+                CancelPointerCapture();
+                _pointerCapture = PointerCapture.Segment;
                 _segmentDragging = value;
                 SelectSegment(value, choices, rect, e.mousePosition.x);
                 e.Use();
             }
-            else if (_segmentDragging == value && e.type == EventType.MouseDrag)
+            else if (_segmentDragging == value && _pointerCapture == PointerCapture.Segment &&
+                e.type == EventType.MouseDrag && e.button == 0)
             {
                 SelectSegment(value, choices, rect, e.mousePosition.x);
                 e.Use();
             }
-            else if (_segmentDragging == value && e.type == EventType.MouseUp)
+            else if (_segmentDragging == value && e.type == EventType.MouseUp && e.button == 0)
             {
                 _segmentDragging = null;
+                if (_pointerCapture == PointerCapture.Segment) _pointerCapture = PointerCapture.None;
                 e.Use();
             }
         }
